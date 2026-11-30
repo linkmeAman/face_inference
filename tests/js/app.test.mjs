@@ -1,6 +1,7 @@
 import {test, describe, beforeEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {initApp} from '../../src/face_inference/web/app.mjs';
+import {readFileSync} from 'node:fs';
 
 class MockElement {
   constructor(tag, id = '') {
@@ -63,7 +64,7 @@ class MockDocument {
     this.listeners = {};
     const ids = [
       'token', 'connect', 'connection', 'workspace', 'notice',
-      'collection', 'collection-id', 'collection-name', 'add-collection', 'refresh',
+      'collection', 'collection-id', 'collection-name', 'add-collection', 'collection-create', 'refresh',
       'recognize', 'person-id', 'person-name', 'add-person', 'consent',
       'people', 'empty', 'camera-panel', 'camera-title', 'switch-camera',
       'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry',
@@ -255,7 +256,8 @@ describe('Face workspace app.mjs', () => {
     const row = tbody.children[0];
     assert.equal(row.children[0].textContent, 'Alice');
     assert.equal(row.children[1].textContent, 'p-1');
-    assert.equal(row.children[2].textContent, 'ACTIVE');
+    assert.equal(row.children[2].textContent, 'Enrolled');
+    assert.equal(row.children[2].getAttribute('title'), 'ACTIVE');
     const actionsCell = row.children[3];
     assert.equal(actionsCell.children.length, 6);
     assert.equal(actionsCell.children[0].textContent, 'Enroll');
@@ -637,8 +639,8 @@ describe('DX2 guided workspace', () => {
     await app.refreshPeople();
     step(4);
     assert.equal(el('next-action').textContent, 'Next: Confirm consent, then select Enroll beside the person.');
-    // Guidance does not force a wizard: recognition still works without a saved face.
-    assert.equal(el('recognize').disabled, false);
+    assert.equal(el('recognize').disabled, true);
+    assert.equal(el('recognize-reason').textContent, 'Enroll a face first');
     for (const state of ['PENDING', 'ACTIVE']) {
       client.peopleResponse[0].state = state;
       await app.refreshPeople();
@@ -673,7 +675,9 @@ describe('DX2 guided workspace', () => {
     step(5);
     assert.equal(doc.activeElement, el('camera-title'));
     assert.equal(el('next-action').textContent, 'Next: Follow the camera instructions.');
-    assert.equal(el('collection-reason').textContent, 'Stop the camera first');
+    assert.equal(el('workspace').hidden, true);
+    assert.equal(el('camera-panel').hidden, false);
+    assert.equal(el('result').textContent, '');
     const capture = FakeAutomaticCapture.lastInstance;
     capture.callbacks.camera({canSwitch: true});
     assert.equal(el('switch-camera').disabled, false);
@@ -691,6 +695,7 @@ describe('DX2 guided workspace', () => {
     assert.equal(el('switch-camera').disabled, true);
     assert.equal(el('switch-camera-reason').textContent, 'Retry the previous save first');
     await el('stop-camera').click();
+    assert.equal(el('workspace').hidden, false);
     assert.equal(doc.activeElement, enroll);
     assert.match(el('next-action').textContent, /Retry save/);
     await el('retry').click();
@@ -735,14 +740,78 @@ describe('DX2 guided workspace', () => {
       assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, expected);
     }
     el('person-id').value = 'alice-smith';
+    el('person-name').value = 'Alice';
     await el('add-person').click();
     assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'alice-smith');
     el('collection-name').value = 'Team 1';
     await el('add-collection').click();
     assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'team-1-2');
     el('collection-id').value = 'custom-id';
+    el('collection-name').value = 'Team 1';
     await el('add-collection').click();
     assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'custom-id');
+  });
+
+  test('DX10 layout, primary action, status labels and form retention', async () => {
+    const html = readFileSync(new URL('../../src/face_inference/web/index.html', import.meta.url), 'utf8');
+    assert.ok(html.indexOf('id="next-action"') < html.indexOf('id="result"'));
+    assert.ok(html.indexOf('id="result"') < html.indexOf('id="camera-panel"'));
+    assert.ok(html.indexOf('id="camera-panel"') < html.indexOf('id="workspace"'));
+    assert.match(html, /id="result"[^>]*role="status"[^>]*aria-live="polite"/);
+    assert.match(html, /Collection name<input id="collection-name" placeholder="e.g. Front desk"/);
+    assert.match(html, /Person name<input id="person-name" placeholder="e.g. Alex"/);
+    assert.match(html, /I have this person's consent to capture and store their face for this purpose\./);
+    const {el, connect, app} = setup();
+    await connect();
+    const client = FakeFaceClient.lastInstance;
+    assert.equal(el('collection-create').open, false);
+    client.collectionsResponse = [];
+    await app.refreshCollections();
+    assert.equal(el('collection-create').open, true);
+    assert.equal(el('add-collection').className, '');
+    client.collectionsResponse = [{id: 'team-1', name: 'Team One'}];
+    client.peopleResponse = [];
+    await app.refreshCollections();
+    assert.equal(el('add-person').className, '');
+    assert.equal(el('recognize').className, 'secondary');
+    client.peopleResponse = [{id: 'a', name: 'Alice', state: 'NOT_ENROLLED'}, {id: 'b', name: 'Bob', state: 'PENDING'}];
+    await app.refreshPeople();
+    assert.equal(el('people').children[0].children[2].textContent, 'No face yet');
+    assert.equal(el('people').children[0].children[2].getAttribute('title'), 'NOT_ENROLLED');
+    assert.equal(el('people').children[1].children[2].textContent, 'Saved, approval pending');
+    assert.equal(el('people').children[1].children[2].getAttribute('title'), 'PENDING');
+    assert.equal(el('recognize').className, '');
+    client.peopleResponse[1].state = 'NOT_ENROLLED';
+    await app.refreshPeople();
+    const buttons = el('people').children.flatMap(row => row.children[3].children.filter(child => child.tagName === 'BUTTON'));
+    assert.equal(buttons.filter(button => button.className === '').length, 1);
+    assert.equal(buttons[0].textContent, 'Enroll');
+    assert.equal(buttons[0].className, '');
+    for (const [name, id, action] of [['collection-name', 'collection-id', 'add-collection'], ['person-name', 'person-id', 'add-person']]) {
+      el(name).value = 'Test'; el(id).value = 'test';
+      client.sendError = Error('Offline');
+      await el(action).click();
+      assert.equal(el(name).value, 'Test'); assert.equal(el(id).value, 'test');
+      client.sendError = null;
+      await el(action).click();
+      assert.equal(el(name).value, ''); assert.equal(el(id).value, '');
+    }
+  });
+
+  test('every capture replaces a previous result and restores the workspace on stop', async () => {
+    const {el, connect, app} = setup();
+    await connect();
+    el('consent').checked = true;
+    for (const mode of ['enroll', 'observe', 'recognize']) {
+      el('result').textContent = 'Camera stopped.';
+      await app.start(mode, mode === 'recognize' ? null : {id: 'p-1', name: 'Alice'});
+      assert.equal(el('result').textContent, '');
+      assert.equal(el('workspace').hidden, true);
+      assert.equal(el('camera-panel').hidden, false);
+      await el('stop-camera').click();
+      assert.equal(el('workspace').hidden, false);
+      assert.equal(el('result').textContent, 'Camera stopped.');
+    }
   });
 
   test('permission denial stops the failed camera, restores focus and explains recovery', async () => {
@@ -830,13 +899,14 @@ describe('DX2 guided workspace', () => {
     assert.match(el('next-action').textContent, /Refresh/);
   });
 
-  test('unknown face state explains uncertainty while preserving recognition', async () => {
+  test('unknown face state explains uncertainty and blocks recognition', async () => {
     const {el, connect, app} = setup();
     await connect();
     FakeFaceClient.lastInstance.peopleResponse = [{id: 'alice', name: 'Alice'}];
     await app.refreshPeople();
     assert.equal(el('next-action').textContent, 'Next: Select Refresh to check face status. You can still use the existing actions.');
-    assert.equal(el('recognize').disabled, false);
+    assert.equal(el('recognize').disabled, true);
+    assert.equal(el('recognize-reason').textContent, 'Enroll a face first');
   });
 
   test('completed enrollment does not force Stop before starting recognition', async () => {

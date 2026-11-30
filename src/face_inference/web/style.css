@@ -167,6 +167,10 @@ td button {
     margin: 3px;
     font-size: 13px;
 }
+td button:not(.secondary) {
+    padding: 10px 12px;
+    font-size: 16px;
+}
 .camera {
     height: 390px;
     position: relative;
@@ -195,10 +199,16 @@ progress {
     text-align: center;
 }
 #result {
-    padding: 8px 0;
+    padding: 12px 16px;
+    border-radius: 4px;
     font-weight: 600;
     overflow-wrap: anywhere;
+    background: #e1eff6;
+    color: #203047;
 }
+#result:empty { display: none; }
+#result.success { background: #dff3e4; color: #174d28; }
+#result.error { background: #fde5e5; color: #792323; }
 footer {
     margin-top: 36px;
 }
@@ -318,6 +328,9 @@ footer {
         background: #293f50;
         border-color: #8fd5f1;
     }
+    #result { background: #293f50; color: #e5edf5; }
+    #result.success { background: #1c4830; color: #e0f7e6; }
+    #result.error { background: #5b2929; color: #ffe7e7; }
     :focus-visible {
         outline-color: #8fd5f1;
     }

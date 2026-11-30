@@ -17,6 +17,7 @@ class MockElement {
     this.listeners = {};
     this.srcObject = null;
   }
+  setAttribute(name, value) { this[name] = String(value); }
   get value() { return this._value; }
   set value(v) { this._value = String(v ?? ''); }
   get selectedOptions() {
@@ -41,7 +42,7 @@ class MockDocument {
     this.elements = new Map();
     const ids = [
       'token', 'connect', 'connection', 'workspace', 'notice',
-      'collection', 'collection-id', 'collection-name', 'add-collection', 'refresh',
+      'collection', 'collection-id', 'collection-name', 'add-collection', 'collection-create', 'refresh',
       'recognize', 'person-id', 'person-name', 'add-person', 'consent',
       'people', 'empty', 'camera-panel', 'camera-title', 'switch-camera',
       'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry'

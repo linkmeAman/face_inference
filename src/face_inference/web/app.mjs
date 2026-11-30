@@ -56,12 +56,14 @@ export function initApp(options = {}) {
         const busy = client?.pending ? 'Retry the previous save first'
             : capture?.active ? 'Stop the camera first' : '';
         const noCollection = currentCollection ? '' : 'Create or select a collection first';
+        const knownPeople = peopleCollection === currentCollection ? people : null;
+        const eligible = knownPeople?.some(person => ['ACTIVE', 'PENDING'].includes(person.state));
         disabled($('collection'), 'collection-reason', busy || noCollection);
         disabled($('refresh'), 'refresh-reason', busy);
         disabled($('add-collection'), 'add-collection-reason', busy);
         disabled($('add-person'), 'add-person-reason', busy || noCollection);
         disabled($('recognize'), 'recognize-reason', busy || noCollection ||
-            (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : ''));
+            (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : !eligible ? 'Enroll a face first' : ''));
         disabled($('switch-camera'), 'switch-camera-reason', client?.pending
             ? 'Retry the previous save first' : canSwitch ? '' : 'No other camera is available.');
         for (const {button, reasonId, person, consent} of peopleControls) {
@@ -69,12 +71,20 @@ export function initApp(options = {}) {
             disabled(button, reasonId, reason ? person.name + ': ' + reason : '');
         }
 
-        const knownPeople = peopleCollection === currentCollection ? people : null;
-        const eligible = knownPeople?.some(person => ['ACTIVE', 'PENDING'].includes(person.state));
         const unknownState = knownPeople?.some(person =>
             !['ACTIVE', 'PENDING', 'NOT_ENROLLED', 'RECAPTURE_REQUIRED', 'REJECTED_DUPLICATE'].includes(person.state));
         const step = !client ? 1 : !currentCollection ? 2 : !knownPeople?.length ? 3
             : eligible && config?.mode !== 'COLLECT' ? 5 : 4;
+        $('connect').className = step === 1 ? '' : 'secondary';
+        $('add-collection').className = step === 2 ? '' : 'secondary';
+        $('add-person').className = step === 3 ? '' : 'secondary';
+        $('recognize').className = step === 5 ? '' : 'secondary';
+        let primaryEnroll = false;
+        for (const control of peopleControls) {
+            const primary = step === 4 && control.button.textContent === 'Enroll' && !primaryEnroll;
+            control.button.className = primary ? '' : 'secondary';
+            if (primary) primaryEnroll = true;
+        }
         for (let n = 1; n <= 5; n++) {
             const item = $('step-' + n);
             if (item) item.ariaCurrent = n === step ? 'step' : null;
@@ -105,14 +115,15 @@ export function initApp(options = {}) {
         return id;
     }
 
-    function message(value) {
+    function message(value, kind = 'info') {
         $('result').textContent = value;
+        $('result').className = kind;
     }
 
     function error(err) {
         message(err.name === 'NotAllowedError'
             ? 'Allow camera access in your browser and device settings, then try again.'
-            : err.message || String(err));
+            : err.message || String(err), 'error');
         $('retry').hidden = !client?.pending;
         guide();
     }
@@ -136,6 +147,7 @@ export function initApp(options = {}) {
         capture = null;
         operation = null;
         $('camera-panel').hidden = true;
+        $('workspace').hidden = !client;
         heldResult = false;
         canSwitch = false;
         guide();
@@ -179,11 +191,16 @@ export function initApp(options = {}) {
 
         for (const person of people) {
             const row = doc.createElement('tr');
-            for (const value of [person.name, person.id, person.state]) {
+            for (const value of [person.name, person.id]) {
                 const cell = doc.createElement('td');
                 cell.textContent = value;
                 row.append(cell);
             }
+
+            const status = doc.createElement('td');
+            status.textContent = {NOT_ENROLLED: 'No face yet', PENDING: 'Saved, approval pending', ACTIVE: 'Enrolled'}[person.state] || person.state;
+            status.setAttribute('title', person.state);
+            row.append(status);
 
             const actions = doc.createElement('td');
             const actionConfigs = [
@@ -229,6 +246,7 @@ export function initApp(options = {}) {
             throw failure;
         }
         collections = items;
+        $('collection-create').open = items.length === 0;
         loadFailed = false;
         $('collection').replaceChildren();
 
@@ -268,7 +286,7 @@ export function initApp(options = {}) {
                 ? 'Matched: ' + result.person_name + '. Move away before the next scan.'
                 : (text[result.state] || 'Unexpected result. Stop the camera and select Refresh before trying again.');
 
-        message(resultMessage);
+        message(resultMessage, ['ACTIVE', 'PENDING', 'OBSERVATION_SAVED', 'MATCHED', 'SUGGESTED'].includes(result.state) ? 'success' : 'info');
         dispatchEvent(new CustomEvent('face-result', {detail: result}));
         guide();
     }
@@ -291,6 +309,8 @@ export function initApp(options = {}) {
         returnFocus = doc.activeElement;
         heldResult = false;
         canSwitch = false;
+        message('');
+        $('workspace').hidden = true;
         $('camera-panel').hidden = false;
         $('progress').value = 0;
         $('camera-title').textContent = person
@@ -438,6 +458,7 @@ export function initApp(options = {}) {
                 : failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
                     ? "Can't reach the local service. Check that it is running, then try Connect again."
                     : 'Could not connect. Check the service and token, then try again.');
+            $('result').className = 'error';
             guide();
             return;
         } finally {
@@ -459,7 +480,7 @@ export function initApp(options = {}) {
 
         try {
             await refreshCollections();
-            message('Connected.');
+            message('Connected.', 'success');
         } catch {
             message('Connected, but the list could not load. Select Refresh to try again.');
         }
@@ -475,8 +496,10 @@ export function initApp(options = {}) {
             id,
             name
         });
+        $('collection-name').value = '';
+        $('collection-id').value = '';
         await refreshCollections(id);
-        message('Collection created.');
+        message('Collection created.', 'success');
     });
 
     bind('add-person', async () => {
@@ -488,14 +511,16 @@ export function initApp(options = {}) {
         // Generate against a fresh list so a failed refresh cannot reuse an existing ID.
         if (!explicitId) await refreshPeople();
         guard();
-        if (collection !== currentCollection) throw Error('Collection changed. Select Add / update person again.');
+        if (collection !== currentCollection) throw Error('Collection changed. Select Add person again.');
         await client.send(path('people', collection), {
             id: explicitId || autoId(name, people),
             name,
             metadata: {}
         });
+        $('person-name').value = '';
+        $('person-id').value = '';
         await refreshPeople();
-        message('Person saved.');
+        message('Person saved.', 'success');
     });
 
     bind('refresh', async () => {
