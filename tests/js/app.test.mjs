@@ -16,7 +16,11 @@ class MockElement {
     this.children = [];
     this.listeners = {};
     this.srcObject = null;
+    this.attributes = {};
   }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  focus() { this.ownerDocument.activeElement = this; }
   get value() {
     return this._value;
   }
@@ -62,11 +66,15 @@ class MockDocument {
       'collection', 'collection-id', 'collection-name', 'add-collection', 'refresh',
       'recognize', 'person-id', 'person-name', 'add-person', 'consent',
       'people', 'empty', 'camera-panel', 'camera-title', 'switch-camera',
-      'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry'
+      'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry',
+      'next-action', 'step-1', 'step-2', 'step-3', 'step-4', 'step-5',
+      'collection-reason', 'add-collection-reason', 'add-person-reason',
+      'refresh-reason', 'recognize-reason', 'switch-camera-reason'
     ];
     for (const id of ids) {
       const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
       const el = new MockElement(tag, id);
+      el.ownerDocument = this;
       if (['workspace', 'notice', 'camera-panel', 'retry'].includes(id)) {
         el.hidden = true;
       }
@@ -85,10 +93,13 @@ class MockDocument {
     };
   }
   getElementById(id) {
-    return this.elements.get(id) || null;
+    const find = element => element.id === id ? element : element.children.map(find).find(Boolean);
+    return this.elements.get(id) || [...this.elements.values()].map(find).find(Boolean) || null;
   }
   createElement(tag) {
-    return new MockElement(tag);
+    const element = new MockElement(tag);
+    element.ownerDocument = this;
+    return element;
   }
   addEventListener(type, fn) {
     this.listeners[type] = this.listeners[type] || [];
@@ -106,6 +117,8 @@ class MockWindow {
     this.listeners = {};
     this.dispatchedEvents = [];
     this.confirmAnswer = true;
+    this.location = {hostname: '127.0.0.1', hash: '', pathname: '/', search: ''};
+    this.history = {replaceState: () => { this.location.hash = ''; }};
   }
   addEventListener(type, fn) {
     this.listeners[type] = this.listeners[type] || [];
@@ -215,7 +228,7 @@ describe('Face workspace app.mjs', () => {
   test('connection: requires token, displays error when token is empty', async () => {
     doc.getElementById('token').value = '   ';
     await doc.getElementById('connect').click();
-    assert.equal(doc.getElementById('result').textContent, 'Enter your private API token');
+    assert.equal(doc.getElementById('result').textContent, 'Paste the token from your local terminal, then select Connect.');
     assert.equal(doc.getElementById('connection').hidden, false);
     assert.equal(doc.getElementById('workspace').hidden, true);
   });
@@ -244,10 +257,10 @@ describe('Face workspace app.mjs', () => {
     assert.equal(row.children[1].textContent, 'p-1');
     assert.equal(row.children[2].textContent, 'ACTIVE');
     const actionsCell = row.children[3];
-    assert.equal(actionsCell.children.length, 3);
+    assert.equal(actionsCell.children.length, 6);
     assert.equal(actionsCell.children[0].textContent, 'Enroll');
-    assert.equal(actionsCell.children[1].textContent, 'Check face');
-    assert.equal(actionsCell.children[2].textContent, 'Delete face');
+    assert.equal(actionsCell.children[2].textContent, 'Check face');
+    assert.equal(actionsCell.children[4].textContent, 'Delete face');
   });
 
   test('connection: notice reflects COLLECT mode and unapproved evaluation mode', async () => {
@@ -320,7 +333,7 @@ describe('Face workspace app.mjs', () => {
 
     // Delete face (canceled)
     win.confirmAnswer = false;
-    const deleteBtn = doc.getElementById('people').children[0].children[3].children[2];
+    const deleteBtn = doc.getElementById('people').children[0].children[3].children[4];
     await deleteBtn.click();
     assert.equal(win.lastConfirmPrompt, 'Delete the saved face and capture evidence for Alice?');
     const deleteCallsBefore = client.calls.filter(c => c.method === 'DELETE');
@@ -400,8 +413,8 @@ describe('Face workspace app.mjs', () => {
     assert.equal(body.preprocessing_version, 'v1.0');
     assert.equal(body.lighting, 'measured-normal');
     assert.match(body.device, /^camera-[0-9a-f]{17,24}$/);
-    assert.equal(doc.getElementById('result').textContent, 'Face enrolled.');
-    assert.equal(doc.getElementById('camera-status').textContent, 'Face enrolled.');
+    assert.equal(doc.getElementById('result').textContent, 'Face enrolled. Select Start recognition.');
+    assert.equal(doc.getElementById('camera-status').textContent, 'Face enrolled. Select Start recognition.');
   });
 
   test('recognition request body and departure handling', async () => {
@@ -433,7 +446,7 @@ describe('Face workspace app.mjs', () => {
     assert.equal(body.person_id, undefined); // No person_id in recognition
     assert.equal(body.consent, undefined);
     assert.equal(body.device, undefined);
-    assert.equal(doc.getElementById('result').textContent, 'Matched: Alice');
+    assert.equal(doc.getElementById('result').textContent, 'Matched: Alice. Move away before the next scan.');
   });
 
   test('result event: dispatches face-result CustomEvent and formats all outcome states', async () => {
@@ -441,16 +454,16 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
 
     const states = [
-      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Evaluation suggestion: Bob (unverified)'],
-      [{ state: 'MATCHED', person_name: 'Bob' }, 'Matched: Bob'],
-      [{ state: 'PENDING' }, 'Face saved for evaluation. Approval is pending.'],
-      [{ state: 'ACTIVE' }, 'Face enrolled.'],
-      [{ state: 'REJECTED_DUPLICATE', ambiguous: true }, 'This capture conflicts with multiple saved people.'],
-      [{ state: 'REJECTED_DUPLICATE', ambiguous: false }, 'This face is already registered to another person.'],
-      [{ state: 'OBSERVATION_SAVED' }, 'Labeled observation saved without changing the enrolled reference.'],
-      [{ state: 'UNKNOWN', reason: 'Low quality' }, 'Face not recognized. Low quality'],
-      [{ state: 'COLLECTION_ONLY' }, 'This workspace is configured for collection only.'],
-      [{ state: 'CUSTOM_STATE' }, 'CUSTOM_STATE']
+      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Possible match: Bob (unverified). Move away before the next scan.'],
+      [{ state: 'MATCHED', person_name: 'Bob' }, 'Matched: Bob. Move away before the next scan.'],
+      [{ state: 'PENDING' }, 'Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.'],
+      [{ state: 'ACTIVE' }, 'Face enrolled. Select Start recognition.'],
+      [{ state: 'REJECTED_DUPLICATE', ambiguous: true }, 'Face was not enrolled. This capture conflicts with multiple saved people. Check the existing people or try again.'],
+      [{ state: 'REJECTED_DUPLICATE', ambiguous: false }, 'Face was not enrolled. This face is already registered to another person. Check the existing person or try again.'],
+      [{ state: 'OBSERVATION_SAVED' }, 'Observation saved without changing the enrolled reference. Stop the camera or continue.'],
+      [{ state: 'UNKNOWN', reason: 'Low quality' }, 'No match found. Adjust lighting or position and try again. Low quality'],
+      [{ state: 'COLLECTION_ONLY' }, 'Recognition is unavailable in collection mode. Stop the camera or add another person.'],
+      [{ state: 'CUSTOM_STATE' }, 'Unexpected result. Stop the camera and select Refresh before trying again.']
     ];
 
     for (const [result, expectedMsg] of states) {
@@ -540,7 +553,7 @@ describe('Face workspace app.mjs', () => {
     client.retryResponse = { state: 'ACTIVE', person_name: 'Alice' };
     await doc.getElementById('retry').click();
     assert.equal(doc.getElementById('retry').hidden, true);
-    assert.equal(doc.getElementById('result').textContent, 'Face enrolled.');
+    assert.equal(doc.getElementById('result').textContent, 'Face enrolled. Select Start recognition.');
     assert.equal(client.pending, null);
   });
 
@@ -587,5 +600,366 @@ describe('Face workspace app.mjs', () => {
       fn();
     }
     assert.equal(capture.active, false);
+  });
+});
+
+describe('DX2 guided workspace', () => {
+  const setup = (Client = FakeFaceClient, win = new MockWindow(), Capture = FakeAutomaticCapture) => {
+    const doc = new MockDocument();
+    const app = initApp({doc, win, FaceClient: Client, AutomaticCapture: Capture});
+    const el = id => doc.getElementById(id);
+    const connect = async () => { el('token').value = 'manual-token'; await el('connect').click(); };
+    const step = expected => {
+      assert.deepEqual([1, 2, 3, 4, 5].filter(n => el(`step-${n}`).ariaCurrent === 'step'), [expected]);
+    };
+    return {doc, win, app, el, connect, step};
+  };
+
+  test('tracker follows confirmed collection/person/face state and regresses after deletion', async () => {
+    class EmptyClient extends FakeFaceClient {
+      constructor(opts) { super(opts); this.collectionsResponse = []; this.peopleResponse = []; }
+    }
+    const {el, app, connect, step} = setup(EmptyClient);
+    step(1);
+    assert.equal(el('next-action').textContent, 'Next: Paste the token from your local terminal, then select Connect.');
+    await connect();
+    const client = FakeFaceClient.lastInstance;
+    step(2);
+    assert.equal(el('next-action').textContent, 'Next: Create a collection.');
+    assert.equal(el('add-person').disabled, true);
+    assert.equal(el('add-person-reason').textContent, 'Create or select a collection first');
+    assert.equal(el('add-person').getAttribute('aria-describedby'), 'add-person-reason');
+    client.collectionsResponse = [{id: 'team', name: 'Team'}];
+    await app.refreshCollections();
+    step(3);
+    assert.equal(el('next-action').textContent, 'Next: Add a person to this collection.');
+    client.peopleResponse = [{id: 'alice', name: 'Alice', state: 'RECAPTURE_REQUIRED'}];
+    await app.refreshPeople();
+    step(4);
+    assert.equal(el('next-action').textContent, 'Next: Confirm consent, then select Enroll beside the person.');
+    // Guidance does not force a wizard: recognition still works without a saved face.
+    assert.equal(el('recognize').disabled, false);
+    for (const state of ['PENDING', 'ACTIVE']) {
+      client.peopleResponse[0].state = state;
+      await app.refreshPeople();
+      step(5);
+      assert.equal(el('next-action').textContent, 'Next: Select Start recognition.');
+      assert.equal(el('recognize').disabled, false);
+    }
+    client.peopleResponse[0].state = 'RECAPTURE_REQUIRED';
+    await el('people').children[0].children[3].children[4].click();
+    step(4);
+    client.peopleResponse = [];
+    await app.refreshPeople();
+    step(3);
+  });
+
+  test('row consent reasons, camera and pending priorities update without losing Retry save', async () => {
+    const {doc, el, app, connect, step} = setup();
+    await connect();
+    const actions = el('people').children[0].children[3];
+    const enroll = actions.children[0];
+    const check = actions.children[2];
+    assert.equal(enroll.disabled, true);
+    assert.equal(check.disabled, true);
+    const reason = el(enroll.getAttribute('aria-describedby'));
+    assert.match(reason.textContent, /Alice.*Check consent for this person first/);
+    el('consent').checked = true;
+    await el('consent').dispatchEvent({type: 'change'});
+    assert.equal(enroll.disabled, false);
+    assert.equal(reason.textContent, '');
+    doc.activeElement = enroll;
+    await enroll.click();
+    step(5);
+    assert.equal(doc.activeElement, el('camera-title'));
+    assert.equal(el('next-action').textContent, 'Next: Follow the camera instructions.');
+    assert.equal(el('collection-reason').textContent, 'Stop the camera first');
+    const capture = FakeAutomaticCapture.lastInstance;
+    capture.callbacks.camera({canSwitch: true});
+    assert.equal(el('switch-camera').disabled, false);
+    capture.callbacks.camera({canSwitch: false});
+    assert.equal(el('switch-camera').disabled, true);
+    assert.equal(el('switch-camera-reason').textContent, 'No other camera is available.');
+    const client = FakeFaceClient.lastInstance;
+    capture.callbacks.camera({canSwitch: true});
+    client.sendError = Error('Network timeout');
+    client.setPendingOnError = true;
+    await capture.callbacks.batch({observations: [], template: [1], brightness: 100});
+    assert.equal(el('next-action').textContent, 'Next: Select Retry save. A submitted request may already have saved.');
+    assert.equal(el('add-person-reason').textContent, 'Retry the previous save first');
+    assert.equal(el('retry').hidden, false);
+    assert.equal(el('switch-camera').disabled, true);
+    assert.equal(el('switch-camera-reason').textContent, 'Retry the previous save first');
+    await el('stop-camera').click();
+    assert.equal(doc.activeElement, enroll);
+    assert.match(el('next-action').textContent, /Retry save/);
+    await el('retry').click();
+    step(5);
+    assert.equal(app.getState().client.pending, null);
+    assert.equal(el('next-action').textContent, 'Next: Select Start recognition.');
+  });
+
+  test('COLLECT mode explains unavailable recognition; failed refresh retains confirmed state', async () => {
+    class CollectClient extends FakeFaceClient {
+      constructor(opts) { super(opts); this.configResponse.mode = 'COLLECT'; }
+    }
+    const {el, app, connect, step} = setup(CollectClient);
+    await connect();
+    step(4);
+    assert.equal(el('recognize').disabled, true);
+    assert.equal(el('recognize-reason').textContent, 'Recognition is unavailable in collection mode.');
+    assert.equal(el('next-action').textContent, 'Next: Stop the camera or add another person.');
+    FakeFaceClient.lastInstance.peopleError = Error('Offline');
+    await el('refresh').click();
+    assert.equal(el('people').children[0].children[0].textContent, 'Alice');
+    assert.match(el('next-action').textContent, /Refresh/);
+    assert.equal(el('empty').hidden, true);
+    await assert.rejects(app.start('recognize'), /Recognition is unavailable in collection mode/);
+  });
+
+  test('auto IDs slugify, bound length and suffix collisions; raw IDs override for updates', async () => {
+    const {el, connect} = setup();
+    await connect();
+    const client = FakeFaceClient.lastInstance;
+    client.peopleResponse = [
+      {id: 'alice-smith', name: 'Existing', state: 'PENDING'},
+      {id: 'alice-smith-2', name: 'Existing 2', state: 'ACTIVE'}
+    ];
+    await el('refresh').click();
+    for (const [name, expected] of [
+      ['  Alice -- Smith! ', 'alice-smith-3'], ['你好!!!', 'item'],
+      ['A'.repeat(50), 'a'.repeat(40)], ['---B---', 'b']
+    ]) {
+      el('person-name').value = name;
+      await el('add-person').click();
+      assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, expected);
+    }
+    el('person-id').value = 'alice-smith';
+    await el('add-person').click();
+    assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'alice-smith');
+    el('collection-name').value = 'Team 1';
+    await el('add-collection').click();
+    assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'team-1-2');
+    el('collection-id').value = 'custom-id';
+    await el('add-collection').click();
+    assert.equal(client.calls.filter(c => c.method === 'POST').at(-1).body.id, 'custom-id');
+  });
+
+  test('permission denial stops the failed camera, restores focus and explains recovery', async () => {
+    class DeniedCapture extends FakeAutomaticCapture {
+      async start() { throw new DOMException('Permission denied', 'NotAllowedError'); }
+    }
+    const {doc, el, connect, app} = setup(FakeFaceClient, new MockWindow(), DeniedCapture);
+    await connect();
+    doc.activeElement = el('recognize');
+    await el('recognize').click();
+    assert.equal(el('camera-panel').hidden, true);
+    assert.equal(app.getState().capture, null);
+    assert.equal(doc.activeElement, el('recognize'));
+    assert.equal(el('result').textContent, 'Allow camera access in your browser and device settings, then try again.');
+  });
+
+  test('real camera permission callback restores manual camera recovery', async () => {
+    class DeniedCapture extends FakeAutomaticCapture {
+      async start() {
+        this.stop();
+        this.callbacks.error('Allow camera access, then retry');
+      }
+    }
+    const {doc, el, connect, app} = setup(FakeFaceClient, new MockWindow(), DeniedCapture);
+    await connect();
+    doc.activeElement = el('recognize');
+    await el('recognize').click();
+    assert.equal(el('camera-panel').hidden, true);
+    assert.equal(app.getState().capture, null);
+    assert.equal(doc.activeElement, el('recognize'));
+    assert.equal(el('result').textContent, 'Allow camera access in your browser and device settings, then try again.');
+    assert.equal(el('recognize').disabled, false);
+  });
+
+  test('held results ask for Stop, track reset resumes instructions, and collection changes regress guidance', async () => {
+    const {el, connect, step} = setup();
+    await connect();
+    await el('recognize').click();
+    const capture = FakeAutomaticCapture.lastInstance;
+    const client = FakeFaceClient.lastInstance;
+    client.sendResponse = {state: 'SUGGESTED', person_name: 'Alice'};
+    assert.deepEqual(await capture.callbacks.batch({observations: []}), {waitForDeparture: true});
+    step(5);
+    assert.equal(el('next-action').textContent, 'Next: Select Stop.');
+    capture.callbacks.trackReset();
+    assert.equal(el('next-action').textContent, 'Next: Follow the camera instructions.');
+    await el('stop-camera').click();
+    client.collectionsResponse.push({id: 'empty-team', name: 'Empty team'});
+    await el('refresh').click();
+    client.peopleResponse = [];
+    el('collection').value = 'empty-team';
+    await el('collection').dispatchEvent({type: 'change'});
+    await new Promise(resolve => setImmediate(resolve));
+    step(3);
+    assert.equal(el('next-action').textContent, 'Next: Add a person to this collection.');
+  });
+
+  test('authenticated list failure says Connected and Refresh, then recovers without another token', async () => {
+    class ListFailureClient extends FakeFaceClient {
+      async get(path) {
+        if (path === '/api/v1/collections' && !this.recovered) throw Error('Offline');
+        return super.get(path);
+      }
+    }
+    const {el, connect, step} = setup(ListFailureClient);
+    await connect();
+    assert.equal(el('connection').hidden, true);
+    assert.equal(el('workspace').hidden, false);
+    assert.equal(el('token').value, '');
+    assert.equal(el('result').textContent, 'Connected, but the list could not load. Select Refresh to try again.');
+    assert.match(el('next-action').textContent, /Refresh/);
+    FakeFaceClient.lastInstance.recovered = true;
+    await el('refresh').click();
+    step(5);
+  });
+
+  test('failed list refresh cannot generate an ID from stale people', async () => {
+    const {el, connect} = setup();
+    await connect();
+    const client = FakeFaceClient.lastInstance;
+    client.peopleError = Error('Offline');
+    el('person-name').value = 'Alice';
+    await el('add-person').click();
+    assert.equal(client.calls.filter(call => call.method === 'POST').length, 0);
+    assert.match(el('next-action').textContent, /Refresh/);
+  });
+
+  test('unknown face state explains uncertainty while preserving recognition', async () => {
+    const {el, connect, app} = setup();
+    await connect();
+    FakeFaceClient.lastInstance.peopleResponse = [{id: 'alice', name: 'Alice'}];
+    await app.refreshPeople();
+    assert.equal(el('next-action').textContent, 'Next: Select Refresh to check face status. You can still use the existing actions.');
+    assert.equal(el('recognize').disabled, false);
+  });
+
+  test('completed enrollment does not force Stop before starting recognition', async () => {
+    const {el, connect, app} = setup();
+    await connect();
+    el('consent').checked = true;
+    await el('people').children[0].children[3].children[0].click();
+    const capture = FakeAutomaticCapture.lastInstance;
+    await capture.callbacks.batch({observations: [], template: [1], brightness: 100});
+    // AutomaticCapture stops itself after an enrollment batch, then notifies the UI.
+    capture.stop();
+    capture.callbacks.stopped();
+    assert.doesNotThrow(() => app.guard());
+    assert.equal(el('recognize').disabled, false);
+    await el('recognize').click();
+    assert.equal(FakeAutomaticCapture.lastInstance.mode, 'attendance');
+  });
+
+  test('auto-ID refresh cannot save into a different collection or bypass a new pending save', async () => {
+    for (const pending of [false, true]) {
+      class DelayedClient extends FakeFaceClient {
+        async get(path) {
+          if (this.delayPeople && path.endsWith('/team-1/people')) {
+            return new Promise(resolve => { this.release = () => resolve(this.peopleResponse); });
+          }
+          return super.get(path);
+        }
+      }
+      const {el, connect} = setup(DelayedClient);
+      await connect();
+      const client = FakeFaceClient.lastInstance;
+      client.delayPeople = true;
+      el('person-name').value = 'Alice';
+      const adding = el('add-person').click();
+      await new Promise(resolve => setImmediate(resolve));
+      if (pending) client.pending = {path: '/test', body: {}};
+      else {
+        el('collection').value = 'other-team';
+        await el('collection').dispatchEvent({type: 'change'});
+      }
+      client.release();
+      await adding;
+      assert.equal(client.calls.filter(call => call.method === 'POST').length, 0);
+      assert.match(el('result').textContent, pending ? /Retry the unresolved save/ : /Collection changed/);
+    }
+  });
+
+  test('handoff scrubs before the first real fetch, uses only Authorization and writes no storage', async () => {
+    const {FaceClient} = await import('../../src/face_inference/web/client.mjs');
+    for (const hostname of ['127.0.0.1', 'localhost', '[::1]']) {
+      const win = new MockWindow();
+      const order = [];
+      const token = 'synthetic_demo_token_123456';
+      win.location = {hostname, hash: '#demo_token=' + token, pathname: '/', search: '?demo=1'};
+      win.history.replaceState = (...args) => { order.push(['scrub', ...args]); win.location.hash = ''; };
+      for (const name of ['localStorage', 'sessionStorage', 'navigator', 'console']) {
+        Object.defineProperty(win, name, {get() { assert.fail('Unexpected access to ' + name); }});
+      }
+      const responses = [{contract: {}, mode: 'EVALUATION', approved: false}, [], []];
+      class RealClient extends FaceClient {
+        constructor(opts) {
+          super({...opts, fetcher: async (url, init) => {
+            order.push(['fetch', url]);
+            assert.equal(win.location.hash, '');
+            assert.equal(init.headers.Authorization, 'Bearer ' + token);
+            assert.equal(url.includes(token), false);
+            return {ok: true, json: async () => ({data: responses.shift()})};
+          }});
+        }
+      }
+      const {el} = setup(RealClient, win);
+      assert.deepEqual(order[0], ['scrub', null, '', '/?demo=1']);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(order[1][0], 'fetch');
+      assert.equal(el('token').value, '');
+      assert.equal(el('connection').hidden, true);
+    }
+  });
+
+  test('invalid or non-loopback handoff is ignored and never sent', async () => {
+    for (const [hostname, hash] of [
+      ['example.com', '#demo_token=synthetic_demo_token_123456'],
+      ['127.0.0.1.evil.test', '#demo_token=synthetic_demo_token_123456'],
+      ['localhost', '#demo_token=short'], ['localhost', '#demo_token=' + 'a'.repeat(257)],
+      ['localhost', '#demo_token=' + 'a'.repeat(16) + '%0A'],
+      ['localhost', '#token=synthetic_demo_token_123456']
+    ]) {
+      FakeFaceClient.lastInstance = null;
+      const win = new MockWindow();
+      win.location.hostname = hostname;
+      win.location.hash = hash;
+      const {el, step} = setup(FakeFaceClient, win);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(FakeFaceClient.lastInstance, null);
+      assert.equal(win.location.hash, hash);
+      assert.equal(el('connection').hidden, false);
+      step(1);
+    }
+  });
+
+  test('failed handoff uses safe errors and preserves manual Connect recovery', async () => {
+    for (const [failure, expected] of [
+      [Object.assign(Error('secret'), {code: 'AUTH_REQUIRED'}), 'The token was not accepted. Copy the token from the terminal running this demo and try again.'],
+      [new TypeError('secret'), "Can't reach the local service. Check that it is running, then try Connect again."],
+      [Object.assign(Error('secret'), {name: 'AbortError'}), "Can't reach the local service. Check that it is running, then try Connect again."],
+      [Error('secret'), 'Could not connect. Check the service and token, then try again.']
+    ]) {
+      let rejected = true;
+      class FailingClient extends FakeFaceClient {
+        async get(path) { if (rejected) throw failure; return super.get(path); }
+      }
+      const win = new MockWindow();
+      win.location.hash = '#demo_token=synthetic_demo_token_123456';
+      const {el, connect, step} = setup(FailingClient, win);
+      await new Promise(resolve => setImmediate(resolve));
+      step(1);
+      assert.equal(win.location.hash, '');
+      assert.equal(el('token').value, '');
+      assert.equal(el('connection').hidden, false);
+      assert.equal(el('result').textContent, expected);
+      rejected = false;
+      await connect();
+      assert.equal(el('connection').hidden, true);
+    }
   });
 });

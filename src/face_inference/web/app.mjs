@@ -13,6 +13,15 @@ export function initApp(options = {}) {
         win = globalThis.window,
     } = options;
 
+    let demoToken = '';
+    if (['127.0.0.1', 'localhost', '[::1]'].includes(win?.location?.hostname)) {
+        const value = new URLSearchParams(win.location.hash.slice(1)).get('demo_token');
+        if (value && /^[A-Za-z0-9_-]{16,256}$/.test(value)) {
+            demoToken = value;
+            win.history.replaceState(null, '', win.location.pathname + win.location.search);
+        }
+    }
+
     const $ = id => doc.getElementById(id);
     const confirm = (msg) => (win?.confirm ? win.confirm(msg) : globalThis.confirm?.(msg) ?? true);
     const dispatchEvent = (evt) => (win?.dispatchEvent ? win.dispatchEvent(evt) : globalThis.dispatchEvent?.(evt));
@@ -23,14 +32,88 @@ export function initApp(options = {}) {
     let generation = 0;
     let currentCollection = '';
     let operation = null;
+    let collections = [];
+    let people = null;
+    let peopleCollection = '';
+    let peopleControls = [];
+    let loadFailed = false;
+    let heldResult = false;
+    let canSwitch = false;
+    let returnFocus = null;
+    let connecting = false;
+
+    function disabled(button, reasonId, reason) {
+        button.disabled = Boolean(reason);
+        const description = $(reasonId);
+        if (description) {
+            button.setAttribute('aria-describedby', reasonId);
+            description.textContent = reason;
+        }
+    }
+
+    function guide() {
+        const busy = client?.pending ? 'Retry the previous save first'
+            : capture?.active ? 'Stop the camera first' : '';
+        const noCollection = currentCollection ? '' : 'Create or select a collection first';
+        disabled($('collection'), 'collection-reason', busy || noCollection);
+        disabled($('refresh'), 'refresh-reason', busy);
+        disabled($('add-collection'), 'add-collection-reason', busy);
+        disabled($('add-person'), 'add-person-reason', busy || noCollection);
+        disabled($('recognize'), 'recognize-reason', busy || noCollection ||
+            (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : ''));
+        disabled($('switch-camera'), 'switch-camera-reason', client?.pending
+            ? 'Retry the previous save first' : canSwitch ? '' : 'No other camera is available.');
+        for (const {button, reasonId, person, consent} of peopleControls) {
+            const reason = busy || (consent && !$('consent').checked ? 'Check consent for this person first' : '');
+            disabled(button, reasonId, reason ? person.name + ': ' + reason : '');
+        }
+
+        const knownPeople = peopleCollection === currentCollection ? people : null;
+        const eligible = knownPeople?.some(person => ['ACTIVE', 'PENDING'].includes(person.state));
+        const unknownState = knownPeople?.some(person =>
+            !['ACTIVE', 'PENDING', 'NOT_ENROLLED', 'RECAPTURE_REQUIRED', 'REJECTED_DUPLICATE'].includes(person.state));
+        const step = !client ? 1 : !currentCollection ? 2 : !knownPeople?.length ? 3
+            : eligible && config?.mode !== 'COLLECT' ? 5 : 4;
+        for (let n = 1; n <= 5; n++) {
+            const item = $('step-' + n);
+            if (item) item.ariaCurrent = n === step ? 'step' : null;
+        }
+        let next;
+        if (client?.pending) next = 'Select Retry save. A submitted request may already have saved.';
+        else if (capture) next = heldResult ? 'Select Stop.' : 'Follow the camera instructions.';
+        else if (loadFailed) next = 'Select Refresh to load the list. The last confirmed list is still shown.';
+        else if (!client) next = 'Paste the token from your local terminal, then select Connect.';
+        else if (!currentCollection) next = 'Create a collection.';
+        else if (!knownPeople) next = 'Select Refresh to load people before checking enrollment status.';
+        else if (!knownPeople.length) next = 'Add a person to this collection.';
+        else if (config?.mode === 'COLLECT') next = 'Stop the camera or add another person.';
+        else if (eligible) next = 'Select Start recognition.';
+        else if (unknownState) next = 'Select Refresh to check face status. You can still use the existing actions.';
+        else next = 'Confirm consent, then select Enroll beside the person.';
+        const region = $('next-action');
+        if (region && region.textContent !== 'Next: ' + next) region.textContent = 'Next: ' + next;
+    }
+
+    function autoId(name, items) {
+        const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '') || 'item';
+        let id = base;
+        for (let n = 2; items.some(item => item.id === id); n++) {
+            const suffix = '-' + n;
+            id = base.slice(0, 40 - suffix.length).replace(/-+$/g, '') + suffix;
+        }
+        return id;
+    }
 
     function message(value) {
         $('result').textContent = value;
     }
 
     function error(err) {
-        message(err.message || String(err));
+        message(err.name === 'NotAllowedError'
+            ? 'Allow camera access in your browser and device settings, then try again.'
+            : err.message || String(err));
         $('retry').hidden = !client?.pending;
+        guide();
     }
 
     function path(resource, collection = currentCollection) {
@@ -52,6 +135,11 @@ export function initApp(options = {}) {
         capture = null;
         operation = null;
         $('camera-panel').hidden = true;
+        heldResult = false;
+        canSwitch = false;
+        guide();
+        if (returnFocus?.isConnected !== false) returnFocus?.focus?.();
+        returnFocus = null;
     }
 
     function ready() {
@@ -62,14 +150,31 @@ export function initApp(options = {}) {
         const selected = currentCollection;
         if (!selected) {
             $('people').replaceChildren();
+            people = [];
+            peopleCollection = '';
+            peopleControls = [];
+            $('empty').hidden = false;
+            $('empty').textContent = 'No collections yet. Create a collection to begin.';
+            guide();
             return;
         }
 
-        const people = await client.get(path('people', selected));
+        let loaded;
+        try {
+            loaded = await client.get(path('people', selected));
+        } catch (failure) {
+            if (selected === currentCollection) { loadFailed = true; guide(); }
+            throw failure;
+        }
         if (selected !== currentCollection) return;
+        people = loaded;
+        peopleCollection = selected;
+        loadFailed = false;
+        peopleControls = [];
 
         $('people').replaceChildren();
         $('empty').hidden = people.length > 0;
+        $('empty').textContent = 'No people yet. Add a person to this collection.';
 
         for (const person of people) {
             const row = doc.createElement('tr');
@@ -100,16 +205,30 @@ export function initApp(options = {}) {
                 button.className = 'secondary';
                 button.textContent = label;
                 button.addEventListener('click', () => Promise.resolve().then(handler).catch(error));
-                actions.append(button);
+                const reason = doc.createElement('span');
+                reason.id = 'person-reason-' + peopleControls.length;
+                reason.className = 'disabled-reason';
+                peopleControls.push({button, reasonId: reason.id, person, consent: label !== 'Delete face'});
+                actions.append(button, reason);
             }
 
             row.append(actions);
             $('people').append(row);
         }
+        guide();
     }
 
     async function refreshCollections(preferred = currentCollection) {
-        const items = await client.get('/api/v1/collections');
+        let items;
+        try {
+            items = await client.get('/api/v1/collections');
+        } catch (failure) {
+            loadFailed = true;
+            guide();
+            throw failure;
+        }
+        collections = items;
+        loadFailed = false;
         $('collection').replaceChildren();
 
         for (const item of items) {
@@ -124,35 +243,41 @@ export function initApp(options = {}) {
             : (items[0]?.id || '');
 
         $('collection').value = currentCollection;
-        $('recognize').disabled = !currentCollection;
         await refreshPeople();
     }
 
     function showResult(result) {
+        const recognitionNext = config?.mode === 'COLLECT'
+            ? ' Stop the camera or add another person.'
+            : ' Select Start recognition' + (result.state === 'PENDING' ? ' to try an unverified suggestion.' : '.');
         const text = {
-            PENDING: 'Face saved for evaluation. Approval is pending.',
-            ACTIVE: 'Face enrolled.',
+            PENDING: 'Face saved for evaluation; approval is pending.' + recognitionNext,
+            ACTIVE: 'Face enrolled.' + recognitionNext,
             REJECTED_DUPLICATE: result.ambiguous
-                ? 'This capture conflicts with multiple saved people.'
-                : 'This face is already registered to another person.',
-            OBSERVATION_SAVED: 'Labeled observation saved without changing the enrolled reference.',
-            UNKNOWN: 'Face not recognized. ' + (result.reason || ''),
-            COLLECTION_ONLY: 'This workspace is configured for collection only.'
+                ? 'Face was not enrolled. This capture conflicts with multiple saved people. Check the existing people or try again.'
+                : 'Face was not enrolled. This face is already registered to another person. Check the existing person or try again.',
+            OBSERVATION_SAVED: 'Observation saved without changing the enrolled reference. Stop the camera or continue.',
+            UNKNOWN: 'No match found. Adjust lighting or position and try again.' + (result.reason ? ' ' + result.reason : ''),
+            COLLECTION_ONLY: 'Recognition is unavailable in collection mode. Stop the camera or add another person.'
         };
 
         const resultMessage = result.state === 'SUGGESTED'
-            ? 'Evaluation suggestion: ' + result.person_name + ' (unverified)'
+            ? 'Possible match: ' + result.person_name + ' (unverified). Move away before the next scan.'
             : result.state === 'MATCHED'
-                ? 'Matched: ' + result.person_name
-                : (text[result.state] || result.state);
+                ? 'Matched: ' + result.person_name + '. Move away before the next scan.'
+                : (text[result.state] || 'Unexpected result. Stop the camera and select Refresh before trying again.');
 
         message(resultMessage);
         dispatchEvent(new CustomEvent('face-result', {detail: result}));
+        guide();
     }
 
     async function start(mode, person = null) {
         guard();
         if (!ready()) throw Error('Select a collection first');
+        if (mode === 'recognize' && config.mode === 'COLLECT') {
+            throw Error('Recognition is unavailable in collection mode. Stop the camera or add another person.');
+        }
         if (person && !$('consent').checked) {
             throw Error('Confirm consent for the selected person before capture');
         }
@@ -162,11 +287,15 @@ export function initApp(options = {}) {
         const captureSession = crypto.randomUUID();
 
         operation = {mode, collection, person};
+        returnFocus = doc.activeElement;
+        heldResult = false;
+        canSwitch = false;
         $('camera-panel').hidden = false;
         $('progress').value = 0;
         $('camera-title').textContent = person
             ? 'Capture ' + person.name
             : 'Recognize in ' + $('collection').selectedOptions[0].textContent;
+        $('camera-title')?.focus?.();
 
         let held = '';
 
@@ -184,14 +313,24 @@ export function initApp(options = {}) {
             camera: cam => {
                 if (own === generation) {
                     $('switch-camera').disabled = !cam.canSwitch;
+                    canSwitch = cam.canSwitch;
+                    guide();
                 }
             },
             trackReset: () => {
+                if (own !== generation) return;
                 held = '';
+                heldResult = false;
+                guide();
+            },
+            stopped: () => {
+                if (own === generation) guide();
             },
             error: value => {
                 if (own === generation) {
-                    error(Error(value));
+                    stop();
+                    error(Error(value === 'Allow camera access, then retry'
+                        ? 'Allow camera access in your browser and device settings, then try again.' : value));
                 }
             },
             batch: async batch => {
@@ -243,12 +382,16 @@ export function initApp(options = {}) {
 
                     if (mode !== 'recognize') {
                         held = $('result').textContent;
+                        heldResult = true;
+                        guide();
                         $('camera-status').textContent = held;
                         return false;
                     }
 
                     if (['MATCHED', 'SUGGESTED'].includes(result.state)) {
                         held = $('result').textContent;
+                        heldResult = true;
+                        guide();
                         $('camera-status').textContent = held;
                         return {waitForDeparture: true};
                     }
@@ -264,20 +407,41 @@ export function initApp(options = {}) {
             }
         });
 
-        await capture.start(mode === 'recognize' ? 'attendance' : 'enroll');
+        try {
+            const started = capture.start(mode === 'recognize' ? 'attendance' : 'enroll');
+            guide();
+            await started;
+        } catch (failure) {
+            if (own === generation) stop();
+            throw failure;
+        }
     }
 
     function bind(id, callback) {
         $(id)?.addEventListener('click', () => Promise.resolve().then(callback).catch(error));
     }
 
-    bind('connect', async () => {
+    async function connect(token = $('token').value.trim()) {
         guard();
-        const token = $('token').value.trim();
-        if (!token) throw Error('Enter your private API token');
+        if (!token) throw Error('Paste the token from your local terminal, then select Connect.');
+        if (connecting) return;
+        connecting = true;
 
         const next = new FaceClient({token});
-        const nextConfig = await next.get('/api/v1/config');
+        let nextConfig;
+        try {
+            nextConfig = await next.get('/api/v1/config');
+        } catch (failure) {
+            message(['AUTH_REQUIRED', 'TOKEN_SCOPE', 'TOKEN_INVALID', 'TOKEN_EXPIRED'].includes(failure.code)
+                ? 'The token was not accepted. Copy the token from the terminal running this demo and try again.'
+                : failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
+                    ? "Can't reach the local service. Check that it is running, then try Connect again."
+                    : 'Could not connect. Check the service and token, then try again.');
+            guide();
+            return;
+        } finally {
+            connecting = false;
+        }
         client = next;
         config = nextConfig;
 
@@ -292,16 +456,23 @@ export function initApp(options = {}) {
                 ? 'Collection mode: faces are saved; recognition is unavailable.'
                 : 'Evaluation mode: recognition suggestions are provisional and unverified. They do not establish liveness or trigger actions.';
 
-        await refreshCollections();
-        message('Connected.');
-    });
+        try {
+            await refreshCollections();
+            message('Connected.');
+        } catch {
+            message('Connected, but the list could not load. Select Refresh to try again.');
+        }
+        guide();
+    }
+    bind('connect', () => connect());
 
     bind('add-collection', async () => {
         guard();
-        const id = $('collection-id').value.trim();
+        const name = $('collection-name').value.trim();
+        const id = $('collection-id').value.trim() || autoId(name, collections);
         await client.send('/api/v1/collections', {
             id,
-            name: $('collection-name').value.trim()
+            name
         });
         await refreshCollections(id);
         message('Collection created.');
@@ -310,9 +481,16 @@ export function initApp(options = {}) {
     bind('add-person', async () => {
         guard();
         if (!ready()) throw Error('Create a collection first');
-        await client.send(path('people'), {
-            id: $('person-id').value.trim(),
-            name: $('person-name').value.trim(),
+        const collection = currentCollection;
+        const name = $('person-name').value.trim();
+        const explicitId = $('person-id').value.trim();
+        // Generate against a fresh list so a failed refresh cannot reuse an existing ID.
+        if (!explicitId) await refreshPeople();
+        guard();
+        if (collection !== currentCollection) throw Error('Collection changed. Select Add / update person again.');
+        await client.send(path('people', collection), {
+            id: explicitId || autoId(name, people),
+            name,
             metadata: {}
         });
         await refreshPeople();
@@ -357,6 +535,8 @@ export function initApp(options = {}) {
         });
     });
 
+    $('consent')?.addEventListener('change', guide);
+
     doc?.addEventListener('visibilitychange', () => {
         capture?.setVisibility(doc.hidden);
     });
@@ -369,6 +549,13 @@ export function initApp(options = {}) {
             event.returnValue = '';
         }
     });
+
+    guide();
+    if (demoToken) {
+        $('token').value = '';
+        connect(demoToken).catch(error);
+        demoToken = '';
+    }
 
     return {
         getState: () => ({ client, config, capture, generation, currentCollection, operation }),
