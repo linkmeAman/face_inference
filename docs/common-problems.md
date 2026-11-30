@@ -218,6 +218,8 @@ The token entered in the browser UI or in an API request does not match the toke
 2. Copy the full 43-character token string output by that command.
 3. In the web interface, paste it into the **API token** field (placeholder *Private token from your terminal*) and click **Connect**.
 
+For `face-inference demo`, run `face-inference token --config ~/.face-inference-demo/config.json` using your virtual-environment executable instead. Every demo start changes the token, so old tabs and tokens stop working; enrolled faces are kept. See the [demo token recovery commands](testing.md#1-quick-webcam-demo), including the Windows command.
+
 ---
 
 ### Camera blocked or permission denied
@@ -373,6 +375,8 @@ Run the token command in your project directory at any time:
 *(Windows PowerShell: `.\.venv\Scripts\face-inference.exe token`)*
 
 This reads the existing token directly from your `config.json` without modifying any data.
+
+For `face-inference demo`, use the [demo token recovery commands](testing.md#1-quick-webcam-demo) to read `~/.face-inference-demo/config.json`. The token changes on every demo start.
 
 ---
 

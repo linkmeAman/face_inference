@@ -181,25 +181,28 @@ Now connect from your browser:
 
 A [collection](glossary.md#collection) is a named folder or group of people (such as a team, department, or event roster) whose faces you want to organize and match together.
 
-1. Click **Create a collection** to expand the creation panel.
+1. Use the collection creation form; if a collection already exists, click **Create another collection** to expand it.
 2. Enter:
-   - **Collection ID:** `team-one`
-   - **Name:** `Team One`
+   - **Collection name:** `Team One`
+   - Open **Advanced** and set **Collection ID** to `team-one` to use the ID in this guide. Otherwise an ID is generated from the name.
 3. Click the **Create collection** button.
 
 ![Workspace with team-one collection selected in dropdown](images/step5-collection-created.png)
 
 4. Under the **People** section, add your first person:
-   - **Person ID:** `person-001`
-   - **Name:** `Alice Smith`
-5. Click **Add / update person**.
+   - **Person name:** `Alice Smith`
+   - Open **Advanced** and set **Person ID** to `person-001` to use the ID in this guide. Otherwise an ID is generated from the name.
+5. Click **Add person**.
 6. Check the mandatory consent box:
-   `[x] I have consent to capture and store the selected person’s face for this purpose.`  
+   `[x] I have this person's consent to capture and store their face for this purpose.`
+
    *What this means:* You verify that the person being enrolled was informed and explicitly granted [consent](glossary.md#consent) to have their biometric measurements recorded in this collection.
 
-![People table showing Alice Smith with status NOT_ENROLLED and consent checkbox ticked](images/step5-person-added.png)
+Until consent is ticked, **Enroll** is disabled with one reason next to the checkbox: `Tick this box before you enroll or check a face.` **Check face** and **Delete face** appear only once the person has a face. **Start recognition** is disabled with `Enroll a face first` until someone has a saved face.
 
-- **You should see:** `team-one` selected in the Collection dropdown, and a new row in the People table with name `Alice Smith`, ID `person-001`, Face status `NOT_ENROLLED`, and an enabled **Enroll** button.
+![People table after adding Alice Smith and ticking consent](images/step5-person-added.png)
+
+- **You should see:** `team-one` selected in the Collection dropdown, and a new row in the People table with name `Alice Smith`, ID `person-001`, Face status **No face yet**, and an enabled **Enroll** button.
 - **If you do not see that:** see [docs/common-problems.md#database-is-locked](common-problems.md#database-is-locked).
 
 ---
@@ -208,7 +211,7 @@ A [collection](glossary.md#collection) is a named folder or group of people (suc
 
 Click the **Enroll** button next to Alice Smith in the People table:
 
-1. **What the camera does:** Your browser will display a permission prompt asking to access your camera. Click **Allow**. A video preview panel opens displaying your live webcam feed with a circular alignment guide and a progress bar.
+1. **What the camera does:** Your browser will display a permission prompt asking to access your camera. Click **Allow**. A video preview panel opens displaying your live webcam feed with a circular alignment guide and a progress bar. While the camera is open, only the camera panel shows; the forms are hidden.
 2. **What to do with your face:** Look directly at the webcam, keep your face centered inside the circle, ensure your room is reasonably lit, and hold still for 2–3 seconds while frames are collected.
 3. **What each message on screen means:**
    - `Starting camera`: Webcam hardware is powering on.
@@ -226,19 +229,20 @@ Click the **Enroll** button next to Alice Smith in the People table:
 > [!NOTE]
 > ### Why does it say "Approval is pending"?
 > If you see `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`, do not worry: **this is completely normal and means enrollment succeeded!**
-> The service operates in [evaluation mode](glossary.md#evaluation-mode) by default. In evaluation mode, all newly enrolled facial templates are stored with state `PENDING`. Crucially, **face recognition already works immediately against PENDING faces** (`src/face_inference/service.py:203`). When you test recognition in Step 7, the system will match against this face and report a `Possible match`. The state word `ACTIVE` and the message `Face enrolled.` appear only after an approved matching policy is formally loaded and activated.
+> The service operates in [evaluation mode](glossary.md#evaluation-mode) by default. In evaluation mode, all newly enrolled facial templates are stored with state `PENDING`, shown as **Saved, approval pending**. Recognition suggestions work immediately against these faces. When you test recognition in Step 7, a matching face produces a `Possible match`. The status **Enrolled** (stored state `ACTIVE`) appears only after an approved matching policy is formally loaded and activated.
 
 ### What the state words in the People table mean
-The People table displays the exact biometric lifecycle status for each person:
-- `NOT_ENROLLED`: The person was added to the collection, but no facial capture has been stored yet (or their previous face data was deleted).
-- `PENDING`: The person's face was captured and saved in evaluation mode (the default mode). Facial templates are encrypted and recognition suggestions work immediately; formal activation to approved mode is pending.
-- `ACTIVE`: The person's face template is formally activated and approved for production matching after policy validation.
+The People table uses these labels for the stored biometric lifecycle states:
+
+- **No face yet** (`NOT_ENROLLED`): The person was added to the collection, but no facial capture has been stored yet (or their previous face data was deleted).
+- **Saved, approval pending** (`PENDING`): The person's face was captured and saved in evaluation mode (the default mode). Facial templates are encrypted and recognition suggestions work immediately; formal activation to approved mode is pending.
+- **Enrolled** (`ACTIVE`): The person's face template is formally activated and approved for production matching after policy validation.
 - `REJECTED_DUPLICATE`: Enrollment was rejected because this face closely matches an already enrolled person in the collection (protects against duplicate identities).
 - `RECAPTURE_REQUIRED`: Stored template has expired past the [retention period](glossary.md#retention-period) (default 30 days) or is incompatible with updated models, requiring a fresh camera scan.
 
-![People table showing Alice Smith with status PENDING and confirmation message](images/step6-people-table.png)
+![People table after saving Alice Smith's face, with a confirmation message](images/step6-people-table.png)
 
-- **You should see:** The camera panel closes and the table updates to display Face status `PENDING` next to Alice Smith with the confirmation message: `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`
+- **You should see:** The camera panel closes automatically and the list returns with Face status **Saved, approval pending** next to Alice Smith. The green banner under **Next:** says `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.` Messages appear in this banner, not at the bottom of the page.
 - **If you do not see that:** see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied) or [docs/common-problems.md#black-camera-screen](common-problems.md#black-camera-screen).
 
 ---
@@ -265,7 +269,7 @@ Now test recognizing the enrolled face:
 
 1. **How to stop the service:** Switch to the terminal window where `face-inference serve` is running and press <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 2. **Restart:** Run `.venv/bin/face-inference serve` (PowerShell: `.\.venv\Scripts\face-inference.exe serve`).
-3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted in SQLite on your disk. When you reload the page and connect, Alice Smith will still be listed as `PENDING` (or `ACTIVE`).
+3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted on your disk. When you reload the page and connect, Alice Smith will still be listed as **Saved, approval pending** (or **Enrolled**).
 
 - **You should see:** The server terminates cleanly on <kbd>Ctrl</kbd> + <kbd>C</kbd> and restarts immediately without losing any enrolled faces.
 - **If you do not see that:** see [docs/common-problems.md#port-already-in-use](common-problems.md#port-already-in-use).
