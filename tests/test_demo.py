@@ -141,3 +141,15 @@ def test_demo_rejects_symlink_config(monkeypatch, tmp_path):
     (home / 'config.json').symlink_to(sentinel)
     assert run(monkeypatch) == 1
     assert sentinel.read_text() == '{}'
+
+
+def test_open_browser_never_blocks_and_ignores_text_browsers(monkeypatch):
+    import threading
+
+    from face_inference import demo
+    release = threading.Event()
+    monkeypatch.setenv('BROWSER', 'w3m')
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda url: release.wait(30))
+    assert demo.open_browser('http://127.0.0.1:1/') is False  # slow opener: return, do not hang
+    assert 'BROWSER' not in demo.os.environ
+    release.set()

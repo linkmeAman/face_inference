@@ -4,6 +4,7 @@ import shlex
 import shutil
 import signal
 import sys
+import threading
 import webbrowser
 from pathlib import Path
 
@@ -12,6 +13,28 @@ from .config import contract, load_config
 from .server import FaceHTTPServer
 from .service import FaceService
 from .storage import SQLiteRepository
+
+TEXT_BROWSERS = {'w3m', 'lynx', 'links', 'links2', 'elinks'}
+
+
+def open_browser(url):
+    """Open the default graphical browser without ever blocking the server."""
+    first = (os.environ.get('BROWSER') or '').split(':')[0].split()
+    if first and Path(first[0]).name in TEXT_BROWSERS:
+        # a text-mode browser would take over this terminal and block until it exits
+        os.environ.pop('BROWSER')
+    result = []
+
+    def run():
+        try:
+            result.append(bool(webbrowser.open(url)))
+        except Exception:
+            result.append(False)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(3)
+    return bool(result and result[0])
 
 
 def main(*, port=None, reset=False, yes=False):
@@ -76,10 +99,7 @@ def main(*, port=None, reset=False, yes=False):
             print('Press Ctrl+C to stop. Your demo data is kept; run face-inference demo --reset '
                   'to delete it.', flush=True)
             try:
-                try:
-                    opened = webbrowser.open(url + '#demo_token=' + config['api_token'])
-                except Exception:
-                    opened = False
+                opened = open_browser(url + '#demo_token=' + config['api_token'])
                 if not opened:
                     token_command = 'face-inference token --config ' + shlex.quote(
                         str(home / 'config.json'))
