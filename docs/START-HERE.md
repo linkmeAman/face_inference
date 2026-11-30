@@ -110,7 +110,9 @@ Create an isolated [virtual environment](glossary.md#virtual-environment-venv) (
 
 An [API token](glossary.md#api-token) is a private 43-character cryptographic secret that authenticates all administrative operations, configuration changes, and web UI sessions.
 
-Verify the pre-bundled model weights and print your private administrative token:
+For the [quick webcam demo](testing.md#1-quick-webcam-demo), the browser opens already connected. Startup prints `Lost the page? Press Enter here to open it again, already connected.` If you lose or reload the page, press Enter in the demo terminal; it reopens already connected and prints `Opened the demo page again.` From another terminal, run `face-inference demo --open` using your virtual-environment executable. It prints `Opened the running demo at http://127.0.0.1:<port>/ (already connected).` If no demo is running, it prints `No demo is running. Start it with: face-inference demo` and exits with status 1. `--open` cannot be combined with `--reset` or `--port`. Pasting a key is the **Paste a key instead** fallback.
+
+For the `serve` setup used below, verify the pre-bundled model weights and print your private administrative token:
 
 - **macOS / Linux:**
   ```bash
@@ -158,21 +160,19 @@ Start the server process in your terminal:
   ```
 
 Now connect from your browser:
-1. Open your web browser and navigate to: **http://127.0.0.1:6122** ([localhost](glossary.md#localhost-127001) on [port](glossary.md#port) 6122).
-2. In the connection bar, paste the 43-character token you printed in Step 3 into the field labeled **API token** (placeholder *Private token from your terminal*).
-3. Click the **Connect** button.
 
-![Connect page showing API token input and Connect button](images/step4-connect.png)
+1. Open your web browser and navigate to: **http://127.0.0.1:6122** ([localhost](glossary.md#localhost-127001) on [port](glossary.md#port) 6122).
+2. On **Connect to your demo**, expand the **Paste a key instead** fallback and paste the 43-character token you printed in Step 3 into **Private key**.
+3. Click **Connect**. The key is held only in this tab's memory; with `serve`, use this fallback again after reloading.
+
+The connection screen leads with `Go to the terminal window where the demo is running.` / `Press Enter. This page opens again, already connected.` / `Using another terminal? Run: face-inference demo --open`. Those instructions apply to the separate `face-inference demo` launcher. From this checkout, use `.venv/bin/face-inference demo --open` (PowerShell: `.\.venv\Scripts\face-inference.exe demo --open`). Inside **Paste a key instead**, the screen shows `face-inference token --config ~/.face-inference-demo/config.json` with **Copy** and the macOS tip to add `| pbcopy`; that command also uses the demo's separate data directory. For the `serve` command used in this guide, use the token printed in Step 3 (`.venv/bin/face-inference token`, or `.\.venv\Scripts\face-inference.exe token` in PowerShell). See the [quick webcam demo](testing.md#1-quick-webcam-demo) for its data directory and fallback commands.
 
 - **You should see:** Terminal output:
   ```text
   Face service: http://127.0.0.1:6122
   Use python -m face_inference token in your terminal to get the private API token.
   ```
-  In your browser, the status message displays `Connected.`, an informational mode banner appears (`Evaluation mode: recognition suggestions are provisional and unverified. They do not establish liveness or trigger actions.`), and the workspace unhides with the Collection selector unlocked.
-
-![Connected workspace showing evaluation mode notice banner and unlocked collection selector](images/step4-connected.png)
-
+  The page shows **Face demo**, **Step 1 of 3**, and the three steps **Your name**, **Enroll**, **Recognize**. The first screen is **Who is enrolling?**
 - **If you do not see that:** see [docs/common-problems.md#invalid-token-or-401](common-problems.md#invalid-token-or-401) or [docs/common-problems.md#page-will-not-load](common-problems.md#page-will-not-load).
 
 ---
@@ -181,87 +181,54 @@ Now connect from your browser:
 
 A [collection](glossary.md#collection) is a named folder or group of people (such as a team, department, or event roster) whose faces you want to organize and match together.
 
-1. Use the collection creation form; if a collection already exists, click **Create another collection** to expand it.
-2. Enter:
-   - **Collection name:** `Team One`
-   - Open **Advanced** and set **Collection ID** to `team-one` to use the ID in this guide. Otherwise an ID is generated from the name.
-3. Click the **Create collection** button.
+1. If no collection exists, enter `Team One` in **Name your collection** and click **Create collection**. Its generated ID is `team-one`, used later in this guide.
+2. If a collection already exists, use the footer's **Manage** link to select it. To make a new one, expand **Create another collection**, enter **Collection name**, and select **Create collection**. Close the dialog to return to the wizard.
+3. In **Who is enrolling?**, enter `Alice Smith` in **Your name**, or choose an existing `Continue as <name> · face saved` / `Continue as <name> · no face saved yet` button.
+4. Read and tick `I agree that this demo may capture my face and store it, encrypted, on this computer.` Only proceed with the person's informed, explicit [consent](glossary.md#consent).
+5. Select **Next: open camera**. For a new name, this creates the person and starts enrollment. The button stays disabled with a hint until a name and consent are given.
 
-![Workspace with team-one collection selected in dropdown](images/step5-collection-created.png)
+**Manage** contains the collection selector, **Refresh**, and a **Person | Face status | Actions** table. **Enroll** is available for people without a face; **Check face** and **Delete face** appear once face data exists.
 
-4. Under the **People** section, add your first person:
-   - **Person name:** `Alice Smith`
-   - Open **Advanced** and set **Person ID** to `person-001` to use the ID in this guide. Otherwise an ID is generated from the name.
-5. Click **Add person**.
-6. Check the mandatory consent box:
-   `[x] I have this person's consent to capture and store their face for this purpose.`
-
-   *What this means:* You verify that the person being enrolled was informed and explicitly granted [consent](glossary.md#consent) to have their biometric measurements recorded in this collection.
-
-Until consent is ticked, **Enroll** is disabled with one reason next to the checkbox: `Tick this box before you enroll or check a face.` **Check face** and **Delete face** appear only once the person has a face. **Start recognition** is disabled with `Enroll a face first` until someone has a saved face.
-
-![People table after adding Alice Smith and ticking consent](images/step5-person-added.png)
-
-- **You should see:** `team-one` selected in the Collection dropdown, and a new row in the People table with name `Alice Smith`, ID `person-001`, Face status **No face yet**, and an enabled **Enroll** button.
-- **If you do not see that:** see [docs/common-problems.md#database-is-locked](common-problems.md#database-is-locked).
+- **You should see:** The wizard advances to **Step 2 of 3**, **Enroll your face**.
+- **If you do not see that:** check the hint under the consent checkbox or see [docs/common-problems.md#database-is-locked](common-problems.md#database-is-locked).
 
 ---
 
 ## 6. Enroll
 
-Click the **Enroll** button next to Alice Smith in the People table:
+1. **Allow the camera:** Accept your browser's camera permission prompt. The camera panel shows one guide circle and a progress bar labeled `N of 5 good photos`.
+2. **Position your face:** Keep one face centered inside the circle in good light and hold still. Allow about 10–15 seconds for capture.
+3. **Follow the live instruction:** Examples include `Capturing...`, `Move closer`, and `Your face left the circle, so the capture started again. Hold still.` Leaving the circle restarts capture. Select **Cancel** to stop.
 
-1. **What the camera does:** Your browser will display a permission prompt asking to access your camera. Click **Allow**. A video preview panel opens displaying your live webcam feed with a circular alignment guide and a progress bar. While the camera is open, only the camera panel shows; the forms are hidden.
-2. **What to do with your face:** Look directly at the webcam, keep your face centered inside the circle, ensure your room is reasonably lit, and hold still for 2–3 seconds while frames are collected.
-3. **What each message on screen means:**
-   - `Starting camera`: Webcam hardware is powering on.
-   - `Position face inside the circle.`: The model is scanning the frame for a single detected face.
-   - `Capturing...`: Face detected with good quality and lighting; collecting biometric frames.
-   - `Hold steady`: Slight motion blur detected; keep your head still.
-   - `Move closer`: Face bounding box is too small in the camera view.
-   - `Improve lighting and try again.`: Scene is underexposed or overexposed.
-   - `Only one face at a time`: More than one person is visible in frame.
-   - `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`: Successful enrollment in default evaluation mode! The biometric [template](glossary.md#template-embedding) is encrypted and saved.
-
-![Camera panel during enrollment showing circular alignment guide overlay and status text](images/step6-enrolling.png)
-*(Note: Your own webcam will display your live face here; this test capture uses a synthetic test pattern.)*
+- **You should see:** The camera closes and the page says `Face saved for Alice Smith. In this demo it is marked 'pending approval', which is fine for testing.` It advances to **Step 3 of 3**, **Try recognition**.
+- **If you do not see that:** follow the error card's explanation and action button (such as **Try again**). `This face is already saved for another person` offers **Manage** to check saved people. For camera errors, see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied) or [docs/common-problems.md#black-camera-screen](common-problems.md#black-camera-screen).
 
 > [!NOTE]
-> ### Why does it say "Approval is pending"?
-> If you see `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`, do not worry: **this is completely normal and means enrollment succeeded!**
-> The service operates in [evaluation mode](glossary.md#evaluation-mode) by default. In evaluation mode, all newly enrolled facial templates are stored with state `PENDING`, shown as **Saved, approval pending**. Recognition suggestions work immediately against these faces. When you test recognition in Step 7, a matching face produces a `Possible match`. The status **Enrolled** (stored state `ACTIVE`) appears only after an approved matching policy is formally loaded and activated.
+> ### Why does it say "pending approval"?
+> This means enrollment succeeded. In default [evaluation mode](glossary.md#evaluation-mode), the encrypted [template](glossary.md#template-embedding) is saved as `PENDING`. Recognition can suggest this person immediately; the result remains unverified.
 
-### What the state words in the People table mean
-The People table uses these labels for the stored biometric lifecycle states:
+### What the state words in Manage mean
+
+The **Face status** column uses these labels:
 
 - **No face yet** (`NOT_ENROLLED`): The person was added to the collection, but no facial capture has been stored yet (or their previous face data was deleted).
 - **Saved, approval pending** (`PENDING`): The person's face was captured and saved in evaluation mode (the default mode). Facial templates are encrypted and recognition suggestions work immediately; formal activation to approved mode is pending.
 - **Enrolled** (`ACTIVE`): The person's face template is formally activated and approved for production matching after policy validation.
-- `REJECTED_DUPLICATE`: Enrollment was rejected because this face closely matches an already enrolled person in the collection (protects against duplicate identities).
-- `RECAPTURE_REQUIRED`: Stored template has expired past the [retention period](glossary.md#retention-period) (default 30 days) or is incompatible with updated models, requiring a fresh camera scan.
-
-![People table after saving Alice Smith's face, with a confirmation message](images/step6-people-table.png)
-
-- **You should see:** The camera panel closes automatically and the list returns with Face status **Saved, approval pending** next to Alice Smith. The green banner under **Next:** says `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.` Messages appear in this banner, not at the bottom of the page.
-- **If you do not see that:** see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied) or [docs/common-problems.md#black-camera-screen](common-problems.md#black-camera-screen).
+- **Not saved: face belongs to another person** (`REJECTED_DUPLICATE`): Enrollment was rejected as a duplicate.
+- **Needs a new capture** (`RECAPTURE_REQUIRED`): Stored template has expired past the [retention period](glossary.md#retention-period) (default 30 days) or is incompatible with updated models, requiring a fresh camera scan.
 
 ---
 
 ## 7. Recognize
 
-Now test recognizing the enrolled face:
+1. In **Try recognition**, select **Start scanning** and look at the camera.
+2. Read the result card: `Looks like Alice Smith` with `Unverified suggestion — not proof of identity`, or `No match found` with `Adjust lighting or position and try again.`
+3. Select **Scan again** to retry, **Enroll someone else** to return to **Your name**, or **Done** to finish.
 
-1. Click the **Start recognition** button at the top of the People panel.
-2. Look at the camera.
-3. **What the messages mean:**
-   - `Ready to scan`: Camera is active and waiting for a subject to appear.
-   - `Recognizing...`: A face is detected and its feature vector is being computed.
-   - `Possible match: Alice Smith (unverified). Move away before the next scan.`: The system matched the face to Alice Smith in [evaluation mode](glossary.md#evaluation-mode).
-   - `Matched: Alice Smith. Move away before the next scan.`: Confirmed match when operating in approved mode.
-   - `No match found. Adjust lighting or position and try again.`: No enrolled face in the collection matched above the confidence threshold.
+A result is not proof of identity. Synthetic-face checks have shown that a lookalike from the same narrow group can be suggested, while a different photo of the same person may not be recognized. Thresholds are not tuned for production, and there is no liveness check. See the [known limits and optional real-face check](testing.md#4-run-the-automated-checks).
 
-- **You should see:** The screen highlights the match with: `Possible match: Alice Smith (unverified). Move away before the next scan.` (or `Matched: Alice Smith. Move away before the next scan.` in approved mode).
-- **If you do not see that:** see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied).
+- **You should see:** A result card with a suggested name or no match, followed by the three actions above.
+- **If you do not see that:** follow the error card or see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied).
 
 ---
 
@@ -269,7 +236,7 @@ Now test recognizing the enrolled face:
 
 1. **How to stop the service:** Switch to the terminal window where `face-inference serve` is running and press <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 2. **Restart:** Run `.venv/bin/face-inference serve` (PowerShell: `.\.venv\Scripts\face-inference.exe serve`).
-3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted on your disk. When you reload the page and connect, Alice Smith will still be listed as **Saved, approval pending** (or **Enrolled**).
+3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted on your disk. After reloading a `face-inference demo` page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. With `serve`, expand **Paste a key instead** and enter the private key again to connect. Alice Smith remains available under **Continue as Alice Smith · face saved** and in **Manage** as **Saved, approval pending** (or **Enrolled**).
 
 - **You should see:** The server terminates cleanly on <kbd>Ctrl</kbd> + <kbd>C</kbd> and restarts immediately without losing any enrolled faces.
 - **If you do not see that:** see [docs/common-problems.md#port-already-in-use](common-problems.md#port-already-in-use).
