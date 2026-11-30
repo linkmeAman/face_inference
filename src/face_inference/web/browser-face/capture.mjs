@@ -289,6 +289,13 @@ export class AutomaticCapture {
             this.returning ||= [];this.returning.push(vector);this.lastSample=now;
             if(this.returning.length>(policy?.observations || 3))this.returning.shift();
             const decision=continuityDecision(this.samples,this.returning,policy);
+            // No continuity policy: a returning face cannot be proven to be the same person, so
+            // discard the partial samples and start a fresh capture instead of stalling forever.
+            if(decision==='UNAVAILABLE'){
+                this.reset(false);
+                this.callbacks.status('Your face left the circle, so the capture started again. Hold still.');
+                return false;
+            }
             if(decision!=='SAME'){
                 const state=decision==='DIFFERENT'?'DIFFERENT_FACE_DETECTED':decision==='VERIFYING'?'VERIFYING_RETURNING_FACE':'PAUSED_IDENTITY_UNCERTAIN';
                 if(state!==this.captureState && this.continuityStats){if(decision==='DIFFERENT')this.continuityStats.different_faces++;else if(decision==='UNCERTAIN')this.continuityStats.uncertain_returns++;}
