@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import net from 'node:net';
 import http from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -15,9 +15,55 @@ const repoRoot = path.resolve(pkgRoot, '../..');
 const webRoot = path.join(repoRoot, 'src/face_inference/web');
 
 function getPythonExecutable() {
-  const venvPython = path.join(repoRoot, '.venv/bin/python');
+  const venvPython = process.platform === 'win32'
+    ? path.join(repoRoot, '.venv/Scripts/python.exe')
+    : path.join(repoRoot, '.venv/bin/python');
   if (fs.existsSync(venvPython)) return venvPython;
-  return 'python3';
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+function getSanitizedEnv(tempHome, extraEnv = {}) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('FACE_STANDALONE_')) {
+      delete env[key];
+    }
+    if (/^FACE_INFERENCE_(HOST|PORT|HOME)$/i.test(key)) {
+      delete env[key];
+    }
+  }
+  return {
+    ...env,
+    PYTHONPATH: path.join(repoRoot, 'src'),
+    FACE_INFERENCE_HOME: tempHome,
+    ...extraEnv,
+  };
+}
+
+async function stopServerProcess(proc) {
+  if (!proc || proc.exitCode !== null) {
+    return;
+  }
+  await new Promise((resolve) => {
+    let timer = null;
+    const onExit = () => {
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    proc.once('exit', onExit);
+    try {
+      proc.kill('SIGTERM');
+    } catch (_) {
+      resolve();
+      return;
+    }
+    timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch (_) {}
+      resolve();
+    }, 3000);
+  });
 }
 
 async function getFreePort() {
@@ -35,6 +81,9 @@ const fixture = process.env.FACE_STANDALONE_CAMERA_FIXTURE;
 const useChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
 
 test.use({
+  trace: 'off',
+  video: 'off',
+  screenshot: 'off',
   launchOptions: {
     ...(useChrome ? { channel: 'chrome' } : {}),
     args: [
@@ -90,29 +139,49 @@ test.describe('Hostile Asset Origin Security & Integrity', () => {
 
     tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'face-hostile-home-'));
     const python = getPythonExecutable();
-    const env = {
-      ...process.env,
-      PYTHONPATH: path.join(repoRoot, 'src'),
-      FACE_INFERENCE_HOME: tempHome,
+    const env = getSanitizedEnv(tempHome, {
       FACE_INFERENCE_ALLOWED_ORIGINS: `http://127.0.0.1:${staticPort}`,
-    };
+    });
 
     // 1. Obtain API token and initialize home config
-    const tokenRes = spawnSync(python, ['-m', 'face_inference', 'token'], { cwd: repoRoot, env });
-    if (tokenRes.status !== 0) {
-      throw new Error('face_inference token failed: ' + tokenRes.stderr.toString());
-    }
-    apiToken = tokenRes.stdout.toString().trim();
+    const tokenProc = spawn(python, ['-m', 'face_inference', 'token'], { cwd: repoRoot, env });
+    let tokenOutput = '';
+    let tokenStderr = '';
+    tokenProc.stdout.on('data', (chunk) => {
+      tokenOutput += chunk.toString();
+    });
+    tokenProc.stderr.on('data', (chunk) => {
+      tokenStderr += chunk.toString();
+    });
+    await new Promise((resolve, reject) => {
+      tokenProc.on('exit', (code) => {
+        if (code === 0) resolve();
+        else reject(new Error(`face_inference token failed with code ${code}.\nStderr:\n${tokenStderr.trim()}`));
+      });
+    });
+    apiToken = tokenOutput.trim();
 
     // 2. Start Python server
     serverProc = spawn(python, ['-m', 'face_inference', 'serve', '--port', String(pythonPort)], {
       cwd: repoRoot,
       env,
-      stdio: 'ignore',
+    });
+    let serverStderr = '';
+    serverProc.stderr.on('data', (chunk) => {
+      serverStderr += chunk.toString();
+    });
+    let earlyExit = null;
+    serverProc.on('exit', (code, signal) => {
+      earlyExit = { code, signal };
     });
 
     let serverReady = false;
     for (let i = 0; i < 50; i++) {
+      if (earlyExit) {
+        throw new Error(
+          `Python face_inference server exited early with code ${earlyExit.code ?? 'null'} / signal ${earlyExit.signal ?? 'null'}.\nStderr:\n${serverStderr.trim()}`
+        );
+      }
       try {
         const res = await fetch(`http://127.0.0.1:${pythonPort}/health`);
         if (res.ok) {
@@ -123,7 +192,9 @@ test.describe('Hostile Asset Origin Security & Integrity', () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (!serverReady) {
-      throw new Error('Python face_inference server failed to start within timeout');
+      throw new Error(
+        `Python face_inference server failed to start within timeout.\nStderr:\n${serverStderr.trim()}`
+      );
     }
 
     // 3. Create demo collection
@@ -237,15 +308,13 @@ test.describe('Hostile Asset Origin Security & Integrity', () => {
   });
 
   test.afterAll(async () => {
-    if (serverProc) {
-      serverProc.kill('SIGTERM');
-    }
     if (staticServer) {
       await new Promise((resolve) => staticServer.close(resolve));
     }
     if (hostileServer) {
       await new Promise((resolve) => hostileServer.close(resolve));
     }
+    await stopServerProcess(serverProc);
     if (tempHome && fs.existsSync(tempHome)) {
       fs.rmSync(tempHome, { recursive: true, force: true });
     }

@@ -15,9 +15,55 @@ const repoRoot = path.resolve(pkgRoot, '../..');
 
 // Helper to determine Python binary
 function getPythonExecutable() {
-  const venvPython = path.join(repoRoot, '.venv/bin/python');
+  const venvPython = process.platform === 'win32'
+    ? path.join(repoRoot, '.venv/Scripts/python.exe')
+    : path.join(repoRoot, '.venv/bin/python');
   if (fs.existsSync(venvPython)) return venvPython;
-  return 'python3';
+  return process.platform === 'win32' ? 'python' : 'python3';
+}
+
+function getSanitizedEnv(tempHome, extraEnv = {}) {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('FACE_STANDALONE_')) {
+      delete env[key];
+    }
+    if (/^FACE_INFERENCE_(HOST|PORT|HOME)$/i.test(key)) {
+      delete env[key];
+    }
+  }
+  return {
+    ...env,
+    PYTHONPATH: path.join(repoRoot, 'src'),
+    FACE_INFERENCE_HOME: tempHome,
+    ...extraEnv,
+  };
+}
+
+async function stopServerProcess(proc) {
+  if (!proc || proc.exitCode !== null) {
+    return;
+  }
+  await new Promise((resolve) => {
+    let timer = null;
+    const onExit = () => {
+      if (timer) clearTimeout(timer);
+      resolve();
+    };
+    proc.once('exit', onExit);
+    try {
+      proc.kill('SIGTERM');
+    } catch (_) {
+      resolve();
+      return;
+    }
+    timer = setTimeout(() => {
+      try {
+        proc.kill('SIGKILL');
+      } catch (_) {}
+      resolve();
+    }, 3000);
+  });
 }
 
 // Find an available local port
@@ -37,6 +83,9 @@ const fixture = process.env.FACE_STANDALONE_CAMERA_FIXTURE;
 const useChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
 
 test.use({
+  trace: 'off',
+  video: 'off',
+  screenshot: 'off',
   launchOptions: {
     ...(useChrome ? { channel: 'chrome' } : {}),
     args: [
@@ -61,16 +110,21 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
     tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'face-e2e-home-'));
     const configPath = path.join(tempHome, 'config.json');
     const python = getPythonExecutable();
+    const env = getSanitizedEnv(tempHome);
 
     // 1. Initialize standalone server config in temporary home
     const initProc = spawn(python, ['-m', 'face_inference', 'init', '--config', configPath], {
       cwd: repoRoot,
-      env: { ...process.env, PYTHONPATH: path.join(repoRoot, 'src'), FACE_INFERENCE_HOME: tempHome },
+      env,
+    });
+    let initStderr = '';
+    initProc.stderr.on('data', (chunk) => {
+      initStderr += chunk.toString();
     });
     await new Promise((resolve, reject) => {
       initProc.on('exit', (code) => {
         if (code === 0) resolve();
-        else reject(new Error('face_inference init failed with code ' + code));
+        else reject(new Error(`face_inference init failed with code ${code}.\nStderr:\n${initStderr.trim()}`));
       });
     });
 
@@ -82,16 +136,20 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
     // 3. Obtain API token using CLI
     const tokenProc = spawn(python, ['-m', 'face_inference', 'token', '--config', configPath], {
       cwd: repoRoot,
-      env: { ...process.env, PYTHONPATH: path.join(repoRoot, 'src'), FACE_INFERENCE_HOME: tempHome },
+      env,
     });
     let tokenOutput = '';
+    let tokenStderr = '';
     tokenProc.stdout.on('data', (chunk) => {
       tokenOutput += chunk.toString();
+    });
+    tokenProc.stderr.on('data', (chunk) => {
+      tokenStderr += chunk.toString();
     });
     await new Promise((resolve, reject) => {
       tokenProc.on('exit', (code) => {
         if (code === 0) resolve();
-        else reject(new Error('face_inference token failed with code ' + code));
+        else reject(new Error(`face_inference token failed with code ${code}.\nStderr:\n${tokenStderr.trim()}`));
       });
     });
     apiToken = tokenOutput.trim() || conf.api_token;
@@ -99,12 +157,25 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
     // 4. Start Python server
     serverProc = spawn(python, ['-m', 'face_inference', 'serve', '--config', configPath, '--port', String(pythonPort)], {
       cwd: repoRoot,
-      env: { ...process.env, PYTHONPATH: path.join(repoRoot, 'src'), FACE_INFERENCE_HOME: tempHome },
+      env,
+    });
+    let serverStderr = '';
+    serverProc.stderr.on('data', (chunk) => {
+      serverStderr += chunk.toString();
+    });
+    let earlyExit = null;
+    serverProc.on('exit', (code, signal) => {
+      earlyExit = { code, signal };
     });
 
     // Poll until healthy
     let serverReady = false;
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < 50; i++) {
+      if (earlyExit) {
+        throw new Error(
+          `Python face_inference server exited early with code ${earlyExit.code ?? 'null'} / signal ${earlyExit.signal ?? 'null'}.\nStderr:\n${serverStderr.trim()}`
+        );
+      }
       try {
         const res = await fetch(`http://127.0.0.1:${pythonPort}/health`);
         if (res.ok) {
@@ -115,7 +186,9 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
       await new Promise((r) => setTimeout(r, 100));
     }
     if (!serverReady) {
-      throw new Error('Python face_inference server failed to start within timeout');
+      throw new Error(
+        `Python face_inference server failed to start within timeout.\nStderr:\n${serverStderr.trim()}`
+      );
     }
 
     // 5. Start static server with backend proxy for same-origin API & model assets
@@ -190,12 +263,10 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
   });
 
   test.afterAll(async () => {
-    if (serverProc) {
-      serverProc.kill('SIGTERM');
-    }
     if (staticServer) {
       await new Promise((resolve) => staticServer.close(resolve));
     }
+    await stopServerProcess(serverProc);
     if (tempHome && fs.existsSync(tempHome)) {
       fs.rmSync(tempHome, { recursive: true, force: true });
     }
