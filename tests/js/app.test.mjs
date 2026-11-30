@@ -197,11 +197,13 @@ class FakeAutomaticCapture {
     FakeAutomaticCapture.lastInstance = this;
   }
   async start(mode) {
+    this.stop(); // the real AutomaticCapture.start() stops any previous stream first, firing stopped
     this.active = true;
     this.mode = mode;
   }
   stop() {
     this.active = false;
+    this.callbacks.stopped?.();
   }
   async switchCamera() {
     this.switched = true;

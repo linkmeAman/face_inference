@@ -316,6 +316,7 @@ export function initApp(options = {}) {
         }
 
         const own = ++generation;
+        let live = false; // AutomaticCapture.start() calls stop() first, which fires stopped; ignore that one
         const collection = currentCollection;
         const captureSession = crypto.randomUUID();
 
@@ -359,7 +360,7 @@ export function initApp(options = {}) {
                 guide();
             },
             stopped: () => {
-                if (own === generation) {
+                if (own === generation && live) {
                     capture = null;
                     operation = null;
                     $('camera-panel').hidden = true;
@@ -459,6 +460,7 @@ export function initApp(options = {}) {
 
         try {
             const started = capture.start(mode === 'recognize' ? 'attendance' : 'enroll');
+            live = true;
             guide();
             await started;
         } catch (failure) {
