@@ -1,15 +1,20 @@
 """Run an isolated, persistent local demo."""
+import json
 import os
+import secrets
 import shlex
 import shutil
 import signal
+import socket
 import sys
 import threading
 import webbrowser
+from html import escape
 from pathlib import Path
 
 from .assets import models_dir, verify
 from .config import contract, load_config
+from .rotation import write_config
 from .server import FaceHTTPServer
 from .service import FaceService
 from .storage import SQLiteRepository
@@ -40,11 +45,30 @@ def open_browser(url):
 def main(*, port=None, reset=False, yes=False):
     home = Path.home() / '.face-inference-demo'
     marker = home / '.face-inference-demo'
+    handoff = home / 'open.html'
+    run_file = home / 'run.json'
     try:
         if reset:
             if home.is_symlink() or not marker.is_file() or marker.is_symlink():
                 print(f'Refusing to delete unmarked demo directory: {home}', file=sys.stderr)
                 return 1
+            if run_file.is_symlink():
+                raise RuntimeError('Demo run.json must not be a symlink')
+            if run_file.exists():
+                record = json.loads(run_file.read_text())
+                if (not isinstance(record, dict) or type(record.get('port')) is not int
+                        or not 1 <= record['port'] <= 65535):
+                    raise RuntimeError('Invalid demo run.json port')
+                running_port = record['port']
+                try:
+                    with socket.create_connection(('127.0.0.1', running_port), timeout=1):
+                        pass
+                except (ConnectionRefusedError, TimeoutError):
+                    pass
+                else:
+                    print(f'A demo is still running on http://127.0.0.1:{running_port}/. '
+                          'Stop it (Ctrl+C) before resetting.', file=sys.stderr)
+                    return 1
             if not yes and input(f'Delete demo data at {home}? [y/N] ').strip().lower() not in (
                 'y', 'yes'
             ):
@@ -65,6 +89,10 @@ def main(*, port=None, reset=False, yes=False):
             config = load_config(home / 'config.json', host='127.0.0.1', port=port)
         finally:
             os.environ.update(saved)
+        config_path = home / 'config.json'
+        raw_config = json.loads(config_path.read_text())
+        config['api_token'] = raw_config['api_token'] = secrets.token_urlsafe(32)
+        write_config(config_path, raw_config)
         database = home / 'faces.sqlite3'
         if database.is_symlink() or Path(config['database']).resolve() != database.resolve():
             raise RuntimeError('Demo database must be inside the demo directory')
@@ -79,6 +107,9 @@ def main(*, port=None, reset=False, yes=False):
             print(f"Model verification failed: {result['failures']}", file=sys.stderr)
             print(f'Run: {recovery}', file=sys.stderr)
             return 1
+        for path in (handoff, run_file):
+            if path.is_symlink():
+                raise RuntimeError(f'Demo {path.name} must not be a symlink')
         print('Models: PASS')
         repository = SQLiteRepository(config['database'], config['encryption_key'])
         service = FaceService(repository, config, contract())
@@ -94,12 +125,25 @@ def main(*, port=None, reset=False, yes=False):
         try:
             signal.signal(signal.SIGTERM, stop)
             url = f'http://127.0.0.1:{server.server_port}/'
+            target = escape(url + '#demo_token=' + config['api_token'])
+            for path, content in (
+                (handoff, f'<meta http-equiv="refresh" content="0;url={target}">'
+                          f'<a href="{target}">Open demo</a>'),
+                (run_file, json.dumps({'port': server.server_port})),
+            ):
+                if path.is_symlink():
+                    raise RuntimeError(f'Demo {path.name} must not be a symlink')
+                with os.fdopen(os.open(path, os.O_CREAT | os.O_TRUNC | os.O_WRONLY, 0o600),
+                               'w', encoding='utf-8') as stream:
+                    if sys.platform != 'win32':
+                        os.fchmod(stream.fileno(), 0o600)
+                    stream.write(content)
             print(f'Demo: {url}\nData directory: {home}\nDemo collection ready', flush=True)
             print('Add yourself by name, tick consent, then click Enroll.', flush=True)
             print('Press Ctrl+C to stop. Your demo data is kept; run face-inference demo --reset '
                   'to delete it.', flush=True)
             try:
-                opened = open_browser(url + '#demo_token=' + config['api_token'])
+                opened = open_browser(handoff.as_uri())
                 if not opened:
                     token_command = 'face-inference token --config ' + shlex.quote(
                         str(home / 'config.json'))
@@ -108,8 +152,12 @@ def main(*, port=None, reset=False, yes=False):
             except KeyboardInterrupt:
                 pass
         finally:
-            signal.signal(signal.SIGTERM, previous)
-            server.server_close()
+            try:
+                signal.signal(signal.SIGTERM, previous)
+                server.server_close()
+            finally:
+                handoff.unlink(missing_ok=True)
+                run_file.unlink(missing_ok=True)
         return 0
     except (OSError, RuntimeError, ValueError) as error:
         print(f'Demo failed: {error}', file=sys.stderr)

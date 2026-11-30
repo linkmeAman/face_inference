@@ -1,5 +1,8 @@
+import json
 import sys
 from pathlib import Path
+
+import pytest
 
 from face_inference import cli
 
@@ -40,7 +43,19 @@ def test_demo_isolated_idempotent_and_secret_handoff(monkeypatch, tmp_path, caps
     monkeypatch.setenv('FACE_INFERENCE_TRUSTED_PROXIES', 'invalid')
     monkeypatch.setattr(demo, 'verify', lambda path: {'status': 'PASS'})
     opened = []
-    monkeypatch.setattr(demo.webbrowser, 'open', lambda url: opened.append(url) or True)
+    handoffs = []
+    configs = []
+    records = []
+    home = tmp_path / '.face-inference-demo'
+
+    def open_browser(url):
+        opened.append(url)
+        handoffs.append((home / 'open.html').read_text())
+        configs.append(json.loads((home / 'config.json').read_text()))
+        records.append(json.loads((home / 'run.json').read_text()))
+        return True
+
+    monkeypatch.setattr(demo.webbrowser, 'open', open_browser)
 
     class Server:
         server_port = 12345
@@ -54,10 +69,21 @@ def test_demo_isolated_idempotent_and_secret_handoff(monkeypatch, tmp_path, caps
 
     monkeypatch.setattr(demo, 'FaceHTTPServer', Server)
     assert run(monkeypatch) == 0
+    assert not (home / 'open.html').exists()
+    assert not (home / 'run.json').exists()
     assert run(monkeypatch) == 0
-    import json
+    assert not (home / 'open.html').exists()
+    assert not (home / 'run.json').exists()
     config = json.loads((tmp_path / '.face-inference-demo' / 'config.json').read_text())
-    assert opened == [f"http://127.0.0.1:12345/#demo_token={config['api_token']}"] * 2
+    assert opened == [(home / 'open.html').as_uri()] * 2
+    assert records == [{'port': 12345}] * 2
+    assert configs[0]['api_token'] != configs[1]['api_token']
+    for current, content in zip(configs, handoffs, strict=True):
+        token = current['api_token']
+        assert all(token not in uri for uri in opened)
+        target = f'http://127.0.0.1:12345/#demo_token={token}'
+        assert f'<meta http-equiv="refresh" content="0;url={target}">' in content
+        assert f'href="{target}"' in content
     output = capsys.readouterr()
     assert config['api_token'] not in output.out + output.err
     assert (sentinel / 'config.json').read_text() == 'untouched'
@@ -131,6 +157,7 @@ def test_demo_rejects_external_database(monkeypatch, tmp_path, capsys):
     assert 'database' in capsys.readouterr().err.lower()
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='Symlink fixture requires POSIX privileges')
 def test_demo_rejects_symlink_config(monkeypatch, tmp_path):
     monkeypatch.setattr(Path, 'home', lambda: tmp_path)
     home = tmp_path / '.face-inference-demo'
@@ -153,3 +180,161 @@ def test_open_browser_never_blocks_and_ignores_text_browsers(monkeypatch):
     assert demo.open_browser('http://127.0.0.1:1/') is False  # slow opener: return, do not hang
     assert 'BROWSER' not in demo.os.environ
     release.set()
+
+
+def test_restart_rotates_only_token_and_rejects_old_token(monkeypatch, tmp_path):
+    from email.message import Message
+
+    from face_inference import demo
+    from face_inference.config import load_config
+    from face_inference.ratelimit import RateLimiter
+    from face_inference.server import Handler
+    from face_inference.service import FaceError
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    path = home / 'config.json'
+    load_config(path)
+    original = json.loads(path.read_text())
+    original.update(host='localhost', extra={'preserve': True})
+    path.write_text(json.dumps(original))
+    configs = [original]
+    monkeypatch.setattr(demo, 'verify', lambda path: {'status': 'PASS'})
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda url: True)
+
+    class Server:
+        server_port = 12345
+        def __init__(self, address, service):
+            self.service = service
+            self.rate_limiter = RateLimiter(limit=120, window=60)
+        def serve_forever(self):
+            current = json.loads(path.read_text())
+            handler = Handler.__new__(Handler)
+            handler.server = self
+            handler.client_address = ('127.0.0.1', 1)
+            handler.command = 'GET'
+            handler.headers = Message()
+            handler.headers['Authorization'] = 'Bearer ' + current['api_token']
+            handler.authorize(['api', 'v1', 'collections'])
+            assert self.service.list_collections()[0]['id'] == 'demo'
+            handler.headers.replace_header('Authorization', 'Bearer ' + configs[-1]['api_token'])
+            with pytest.raises(FaceError) as error:
+                handler.authorize(['api', 'v1', 'collections'])
+            assert error.value.code == 'AUTH_REQUIRED'
+            assert error.value.status == 401
+            configs.append(current)
+            raise KeyboardInterrupt
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(demo, 'FaceHTTPServer', Server)
+    assert run(monkeypatch) == 0
+    assert run(monkeypatch) == 0
+    assert len({config['api_token'] for config in configs}) == 3
+    for config in configs[1:]:
+        assert {key: value for key, value in config.items() if key != 'api_token'} == {
+            key: value for key, value in original.items() if key != 'api_token'}
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX file permission bits')
+@pytest.mark.parametrize('preexisting', [False, True])
+def test_launcher_files_are_private(monkeypatch, tmp_path, preexisting):
+    from face_inference import demo
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    if preexisting:
+        for name in ('open.html', 'run.json'):
+            path = home / name
+            path.write_text('stale')
+            path.chmod(0o644)
+    monkeypatch.setattr(demo, 'verify', lambda path: {'status': 'PASS'})
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda url: True)
+    checked = []
+
+    class Server:
+        server_port = 12345
+        def __init__(self, address, service):
+            pass
+        def serve_forever(self):
+            for name in ('open.html', 'run.json', 'config.json'):
+                assert (home / name).stat().st_mode & 0o777 == 0o600
+                checked.append(name)
+            raise OSError('serve failed')
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(demo, 'FaceHTTPServer', Server)
+    assert run(monkeypatch) == 1
+    assert checked == ['open.html', 'run.json', 'config.json']
+    assert not (home / 'open.html').exists()
+    assert not (home / 'run.json').exists()
+
+
+@pytest.mark.parametrize('live', [True, False])
+def test_reset_checks_recorded_listener(monkeypatch, tmp_path, capsys, live):
+    import socket
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    sentinel = home / 'data'
+    sentinel.write_text('keep')
+    port = 12345
+    (home / 'run.json').write_text(json.dumps({'port': port}))
+    calls = []
+
+    def connect(address, timeout):
+        calls.append((address, timeout))
+        if not live:
+            raise ConnectionRefusedError
+        return nullcontext()
+
+    monkeypatch.setattr(socket, 'create_connection', connect)
+    assert run(monkeypatch, '--reset', '--yes') == (1 if live else 0)
+    assert calls == [(('127.0.0.1', port), 1)]
+    if live:
+        assert sentinel.read_text() == 'keep'
+        message = (f'A demo is still running on http://127.0.0.1:{port}/. '
+                   'Stop it (Ctrl+C) before resetting.')
+        assert message in capsys.readouterr().err
+    else:
+        assert not home.exists()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Symlink fixture requires POSIX privileges')
+@pytest.mark.parametrize('name', ['open.html', 'run.json'])
+def test_demo_rejects_symlink_handoff_files(monkeypatch, tmp_path, name):
+    from face_inference import demo
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    sentinel = tmp_path / 'sentinel'
+    sentinel.write_text('untouched')
+    (home / name).symlink_to(sentinel)
+    monkeypatch.setattr(demo, 'verify', lambda path: {'status': 'PASS'})
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda url: pytest.fail('Browser must not open'))
+    monkeypatch.setattr(demo, 'FaceHTTPServer', lambda *args: pytest.fail('Server must not bind'))
+    assert run(monkeypatch) == 1
+    assert sentinel.read_text() == 'untouched'
+
+
+@pytest.mark.parametrize('record', ['[]', '{}', '{"port":true}', '{"port":65536}', 'invalid'])
+def test_reset_rejects_invalid_run_record(monkeypatch, tmp_path, record):
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    (home / 'run.json').write_text(record)
+    sentinel = home / 'data'
+    sentinel.write_text('keep')
+    assert run(monkeypatch, '--reset', '--yes') == 1
+    assert sentinel.read_text() == 'keep'
