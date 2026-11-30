@@ -44,11 +44,13 @@ export function initApp(options = {}) {
     let canSwitch = false;
     let returnFocus = null;
     let connecting = false;
+    let pastedConnect = false;
     let screen = 0;
     let selectedPerson = null;
     let retryOperation = null;
     let errorAction = null;
     const command = 'face-inference token --config ~/.face-inference-demo/config.json';
+    const demoCommand = 'face-inference demo --open';
     const consentReason = doc.createElement('span');
     consentReason.id = 'consent-reason';
     consentReason.className = 'disabled-reason';
@@ -117,7 +119,7 @@ export function initApp(options = {}) {
         if (client?.pending) next = 'Select Retry save. A submitted request may already have saved.';
         else if (capture) next = heldResult ? 'Select Stop.' : 'Follow the camera instructions.';
         else if (loadFailed) next = 'Select Refresh to load the list. The last confirmed list is still shown.';
-        else if (!client) next = 'Paste the token from your local terminal, then select Connect.';
+        else if (!client) next = 'Press Enter in the demo terminal, or paste a key below.';
         else if (!currentCollection) next = 'Create a collection.';
         else if (!knownPeople) next = 'Select Refresh to load people before checking enrollment status.';
         else if (!knownPeople.length) next = 'Add a person to this collection.';
@@ -174,10 +176,12 @@ export function initApp(options = {}) {
             title = 'We are not sure the last save finished'; explanation = 'Retry the same save to check its result.'; action = 'Retry save';
             errorAction = () => $('retry').click();
         } else if (['AUTH_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'TOKEN_SCOPE'].includes(code)) {
-            title = 'This key is not valid any more'; explanation = 'Every demo restart creates a new key. Copy the current one with the command below.';
+            title = 'This key is not valid any more'; explanation = 'Every demo restart creates a new key. Press Enter in the demo terminal to reopen this page connected.';
             if (capture) stop();
             client = null; screen = 0; $('connection').hidden = false; $('workspace').hidden = true;
-            errorAction = () => $('token').focus();
+            if (pastedConnect) { const d = $('token-details'); if (d) d.open = true; }
+            action = 'Paste a key instead';
+            errorAction = () => { const d = $('token-details'); if (d) d.open = true; $('token').focus(); };
         } else if (err instanceof TypeError || ['AbortError', 'TimeoutError'].includes(err.name) || /fetch|network/i.test(detail)) {
             title = "Can't reach the demo server"; explanation = 'The terminal running face-inference demo may have stopped. Start it again, then reload this page.';
             errorAction = () => win.location.reload();
@@ -205,6 +209,7 @@ export function initApp(options = {}) {
             $('error-title').textContent = title; $('error-detail').textContent = explanation; $('error-action').textContent = action;
             $('error-action').hidden = Boolean(client?.pending);
         }
+        if (pastedConnect) { const d = $('token-details'); if (d) d.open = true; }
         message('', 'error');
         $('retry').hidden = !client?.pending;
         guide();
@@ -578,8 +583,9 @@ export function initApp(options = {}) {
         $(id)?.addEventListener('click', () => Promise.resolve().then(callback).catch(error));
     }
 
-    async function connect(token = $('token').value.trim()) {
+    async function connect(token = $('token').value.trim(), fromPaste = false) {
         guard();
+        pastedConnect = fromPaste;
         if (!token) throw Error('Paste the token from your local terminal, then select Connect.');
         if (connecting) return;
         connecting = true;
@@ -610,8 +616,9 @@ export function initApp(options = {}) {
         }
         guide();
     }
-    bind('connect', () => connect());
+    bind('connect', () => connect($('token').value.trim(), true));
     bind('copy-command', () => win.navigator.clipboard.writeText(command));
+    bind('copy-demo-command', () => win.navigator.clipboard.writeText(demoCommand));
     bind('error-action', async () => { $('error-card').hidden = true; await errorAction?.(); });
     function openManage() { $('manage').showModal(); }
     bind('manage-link', openManage);

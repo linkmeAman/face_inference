@@ -44,3 +44,11 @@ td button { padding: 8px; margin-right: 4px; }
 footer .link { min-height: 0; padding: 2px 4px; vertical-align: baseline; }
 /* the wizard's own hint line explains what is missing; the old per-checkbox reason only squeezed the label */
 .consent .disabled-reason { display: none; }
+#connection .connect-steps { margin: 10px 0 12px; padding-left: 20px; }
+#connection .connect-steps li { margin: 4px 0; }
+#token-details { margin-top: 12px; }
+#token-details .command { margin: 10px 0; }
+#token-details label { margin-top: 10px; }
+/* command box: text left, Copy right, wraps on narrow screens */
+.command { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#error-card { margin-top: 16px; }

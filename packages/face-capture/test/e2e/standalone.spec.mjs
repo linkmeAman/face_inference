@@ -74,6 +74,10 @@ test.describe('standalone demo', () => {
   test('manual connection and guided enrollment require consent', async ({ page }) => {
     await page.goto(url);
     await expect(page.getByText('Connect to your demo')).toBeVisible();
+    await expect(page.getByText('Go to the terminal window where the demo is running.')).toBeVisible();
+    await expect(page.getByText('Press Enter. This page opens again, already connected.')).toBeVisible();
+    await expect(page.locator('#token-details')).not.toHaveAttribute('open', '');
+    await page.locator('#token-details summary').click();
     await page.locator('#token').fill(token);
     await page.locator('#connect').click();
     await expect(page.locator('#wizard-person')).toBeVisible();

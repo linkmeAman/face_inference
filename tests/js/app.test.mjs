@@ -12,6 +12,7 @@ class MockElement {
     this.checked = false;
     this.hidden = false;
     this.disabled = false;
+    this.open = false;
     this.type = '';
     this.className = '';
     this.children = [];
@@ -76,10 +77,11 @@ class MockDocument {
       'wizard-person', 'wizard-recognize', 'wizard-next', 'wizard-hint',
       'error-card', 'error-title', 'error-detail', 'error-action', 'existing-people',
       'first-collection', 'collect-explanation', 'progress-text', 'manage', 'manage-link',
-      'enroll-another', 'scan-again', 'stop-recognition', 'copy-command', 'recognize-intro', 'manage-close', 'recognition-result', 'recognition-title', 'recognition-detail'
+      'enroll-another', 'scan-again', 'stop-recognition', 'copy-command', 'recognize-intro', 'manage-close', 'recognition-result', 'recognition-title', 'recognition-detail',
+      'copy-demo-command', 'token-details'
     ];
     for (const id of ids) {
-      const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
+      const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : id === 'token-details' ? 'details' : 'div';
       const el = new MockElement(tag, id);
       el.ownerDocument = this;
       if (['workspace', 'notice', 'camera-panel', 'retry'].includes(id)) {
@@ -637,7 +639,7 @@ describe('DX2 guided workspace', () => {
     }
     const {el, app, connect, step} = setup(EmptyClient);
     step(1);
-    assert.equal(el('next-action').textContent, 'Next: Paste the token from your local terminal, then select Connect.');
+    assert.equal(el('next-action').textContent, 'Next: Press Enter in the demo terminal, or paste a key below.');
     await connect();
     const client = FakeFaceClient.lastInstance;
     step(2);
@@ -1220,7 +1222,7 @@ test('W1 selects an existing person, retries capture and advances after save', a
 test('W1 maps errors to clear actions and opens Manage', async () => {
   for (const [failure, title, action] of [
     [new TypeError('fetch failed'), "Can't reach the demo server", 'Try again'],
-    [Object.assign(Error('hidden'), {code: 'AUTH_REQUIRED'}), 'This key is not valid any more', 'Try again'],
+    [Object.assign(Error('hidden'), {code: 'AUTH_REQUIRED'}), 'This key is not valid any more', 'Paste a key instead'],
     [Object.assign(Error('hidden'), {name: 'NotAllowedError'}), 'Camera access is blocked', 'Try again'],
     [Error('Face capture timed out. Please try again.'), 'We could not get 5 clear photos in time', 'Try again'],
     [Object.assign(Error('hidden'), {code: 'REJECTED_DUPLICATE'}), 'This face is already saved for another person', 'Manage']
@@ -1435,4 +1437,56 @@ test('existing-person choices only say "face saved" for a saved face', async () 
   assert.deepEqual(el('existing-people').children.map(button => button.textContent), [
     'Continue as Ann · face saved', 'Continue as Bob · no face saved yet',
     'Continue as Cy · no face saved yet', 'Continue as Di · face saved']);
+});
+
+
+test('RC2 connect screen shows press-Enter primary instructions and collapses paste-key', () => {
+  const html = readFileSync(new URL('../../src/face_inference/web/index.html', import.meta.url), 'utf8');
+  assert.match(html, /Connect to your demo/);
+  assert.match(html, /This tab is not connected \(for example after a reload or a demo restart\)\./);
+  assert.match(html, /<ol class="connect-steps">/);
+  assert.match(html, /Go to the terminal window where the demo is running\./);
+  assert.match(html, /Press Enter\. This page opens again, already connected\./);
+  assert.match(html, /Using another terminal\? Run:/);
+  assert.match(html, /face-inference demo --open/);
+  assert.match(html, /<details id="token-details">/);
+  assert.match(html, /<summary>Paste a key instead<\/summary>/);
+  assert.match(html, /id="copy-demo-command"[^>]*>Copy</);
+  assert.match(html, /id="copy-command"[^>]*>Copy</);
+  assert.match(html, /id="token"/);
+  assert.match(html, /id="connect"/);
+  // details collapsed by default (no open attribute)
+  assert.doesNotMatch(html, /<details[^>]*id="token-details"[^>]*\bopen\b/);
+});
+
+test('RC2 copy buttons copy commands, never a key', async () => {
+  const doc = new MockDocument(), win = new MockWindow();
+  const copied = [];
+  win.navigator = {clipboard: {writeText: async value => { copied.push(value); }}};
+  initApp({doc, win, FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  await doc.getElementById('copy-demo-command').click();
+  await doc.getElementById('copy-command').click();
+  assert.equal(copied[0], 'face-inference demo --open');
+  assert.equal(copied[1], 'face-inference token --config ~/.face-inference-demo/config.json');
+  for (const value of copied) {
+    assert.doesNotMatch(value, /^[A-Za-z0-9_-]{16,256}$/);
+    assert.doesNotMatch(value, /secret|token=/i);
+  }
+});
+
+test('RC2 auth error mentions pressing Enter and opens details for a pasted key', async () => {
+  class AuthFailClient extends FakeFaceClient {
+    async get(path) {
+      if (path === '/api/v1/config') throw Object.assign(Error('secret'), {code: 'TOKEN_INVALID'});
+      return super.get(path);
+    }
+  }
+  const doc = new MockDocument(), win = new MockWindow();
+  initApp({doc, win, FaceClient: AuthFailClient, AutomaticCapture: FakeAutomaticCapture});
+  doc.getElementById('token').value = 'bad-key';
+  await doc.getElementById('connect').click();
+  assert.equal(doc.getElementById('error-title').textContent, 'This key is not valid any more');
+  assert.match(doc.getElementById('error-detail').textContent, /Press Enter in the demo terminal to reopen this page connected/);
+  assert.doesNotMatch(doc.getElementById('error-detail').textContent, /secret/);
+  assert.equal(doc.getElementById('token-details').open, true);
 });
