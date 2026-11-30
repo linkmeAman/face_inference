@@ -931,7 +931,8 @@ describe('DX2 guided workspace', () => {
       const {el, step} = setup(FakeFaceClient, win);
       await new Promise(resolve => setImmediate(resolve));
       assert.equal(FakeFaceClient.lastInstance, null);
-      assert.equal(win.location.hash, hash);
+      // a malformed demo_token on loopback is scrubbed too; other hosts/params are left untouched
+      assert.equal(win.location.hash, hostname === 'localhost' && hash.startsWith('#demo_token=') ? '' : hash);
       assert.equal(el('connection').hidden, false);
       step(1);
     }

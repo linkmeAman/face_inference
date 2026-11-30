@@ -16,8 +16,9 @@ export function initApp(options = {}) {
     let demoToken = '';
     if (['127.0.0.1', 'localhost', '[::1]'].includes(win?.location?.hostname)) {
         const value = new URLSearchParams(win.location.hash.slice(1)).get('demo_token');
-        if (value && /^[A-Za-z0-9_-]{16,256}$/.test(value)) {
-            demoToken = value;
+        if (value !== null) {
+            if (/^[A-Za-z0-9_-]{16,256}$/.test(value)) demoToken = value;
+            // scrub even a malformed value so it never lingers in the URL or history
             win.history.replaceState(null, '', win.location.pathname + win.location.search);
         }
     }
