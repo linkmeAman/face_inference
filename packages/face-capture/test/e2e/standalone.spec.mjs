@@ -90,13 +90,18 @@ test.describe('standalone demo', () => {
     await expect(page.locator('#next-action')).toContainText('Confirm consent');
     const enroll = row.getByRole('button', { name: 'Enroll', exact: true });
     await expect(enroll).toBeDisabled();
-    await expect(row.locator('.disabled-reason').first()).toContainText('Check consent for this person first');
+    await expect(page.locator('#consent-reason')).toHaveText('Tick this box before you enroll or check a face.');
+    await expect(enroll).toHaveAttribute('aria-describedby', 'consent-reason');
+    await expect(row.getByRole('button', { name: 'Check face' })).toHaveCount(0);
+    await expect(row.getByRole('button', { name: 'Delete face' })).toHaveCount(0);
     await expect(page.locator('#camera-panel')).toBeHidden();
     await page.locator('#consent').check();
     await enroll.click();
     await expect(page.locator('#camera-panel')).toBeVisible();
+    await expect(page.locator('#workspace')).toBeHidden();
     await page.locator('#stop-camera').click();
     await expect(page.locator('#camera-panel')).toBeHidden();
+    await expect(page.locator('#workspace')).toBeVisible();
   });
 
   test('invalid fragment is scrubbed and ignored', async ({ page }) => {

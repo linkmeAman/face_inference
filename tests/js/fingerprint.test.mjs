@@ -55,6 +55,7 @@ class MockDocument {
       }
       this.elements.set(id, el);
     }
+    this.elements.get('consent').parentElement = new MockElement('label');
     const video = this.elements.get('video');
     video.srcObject = {
       getVideoTracks: () => [{

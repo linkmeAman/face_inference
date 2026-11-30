@@ -37,11 +37,16 @@ export function initApp(options = {}) {
     let people = null;
     let peopleCollection = '';
     let peopleControls = [];
+    let peopleRequest = 0;
     let loadFailed = false;
     let heldResult = false;
     let canSwitch = false;
     let returnFocus = null;
     let connecting = false;
+    const consentReason = doc.createElement('span');
+    consentReason.id = 'consent-reason';
+    consentReason.className = 'disabled-reason';
+    $('consent').parentElement.append(consentReason);
 
     function disabled(button, reasonId, reason) {
         button.disabled = Boolean(reason);
@@ -56,24 +61,31 @@ export function initApp(options = {}) {
         const busy = client?.pending ? 'Retry the previous save first'
             : capture?.active ? 'Stop the camera first' : '';
         const noCollection = currentCollection ? '' : 'Create or select a collection first';
-        const knownPeople = peopleCollection === currentCollection ? people : null;
+        const knownPeople = !loadFailed && peopleCollection === currentCollection ? people : null;
+        const stale = loadFailed ? 'Select Refresh to load the list first' : '';
         const eligible = knownPeople?.some(person => ['ACTIVE', 'PENDING'].includes(person.state));
         disabled($('collection'), 'collection-reason', busy || noCollection);
         disabled($('refresh'), 'refresh-reason', busy);
         disabled($('add-collection'), 'add-collection-reason', busy);
-        disabled($('add-person'), 'add-person-reason', busy || noCollection);
-        disabled($('recognize'), 'recognize-reason', busy || noCollection ||
+        disabled($('add-person'), 'add-person-reason', busy || noCollection || stale);
+        disabled($('recognize'), 'recognize-reason', busy || noCollection || stale ||
             (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : !eligible ? 'Enroll a face first' : ''));
         disabled($('switch-camera'), 'switch-camera-reason', client?.pending
             ? 'Retry the previous save first' : canSwitch ? '' : 'No other camera is available.');
+        const needsConsent = !$('consent').checked && peopleControls.some(control => control.consent);
+        consentReason.textContent = needsConsent ? 'Tick this box before you enroll or check a face.' : '';
         for (const {button, reasonId, person, consent} of peopleControls) {
-            const reason = busy || (consent && !$('consent').checked ? 'Check consent for this person first' : '');
+            const reason = busy || stale;
             disabled(button, reasonId, reason ? person.name + ': ' + reason : '');
+            if (!reason && consent && needsConsent) {
+                button.disabled = true;
+                button.setAttribute('aria-describedby', consentReason.id);
+            }
         }
 
         const unknownState = knownPeople?.some(person =>
             !['ACTIVE', 'PENDING', 'NOT_ENROLLED', 'RECAPTURE_REQUIRED', 'REJECTED_DUPLICATE'].includes(person.state));
-        const step = !client ? 1 : !currentCollection ? 2 : !knownPeople?.length ? 3
+        const step = loadFailed ? 0 : !client ? 1 : !currentCollection ? 2 : !knownPeople?.length ? 3
             : eligible && config?.mode !== 'COLLECT' ? 5 : 4;
         $('connect').className = step === 1 ? '' : 'secondary';
         $('add-collection').className = step === 2 ? '' : 'secondary';
@@ -161,6 +173,7 @@ export function initApp(options = {}) {
 
     async function refreshPeople() {
         const selected = currentCollection;
+        const request = ++peopleRequest;
         if (!selected) {
             $('people').replaceChildren();
             people = [];
@@ -176,10 +189,10 @@ export function initApp(options = {}) {
         try {
             loaded = await client.get(path('people', selected));
         } catch (failure) {
-            if (selected === currentCollection) { loadFailed = true; guide(); }
+            if (selected === currentCollection && request === peopleRequest) { loadFailed = true; guide(); }
             throw failure;
         }
-        if (selected !== currentCollection) return;
+        if (selected !== currentCollection || request !== peopleRequest) return;
         people = loaded;
         peopleCollection = selected;
         loadFailed = false;
@@ -218,6 +231,7 @@ export function initApp(options = {}) {
             ];
 
             for (const [label, handler] of actionConfigs) {
+                if (person.state === 'NOT_ENROLLED' && label !== 'Enroll') continue;
                 const button = doc.createElement('button');
                 button.type = 'button';
                 button.className = 'secondary';
@@ -345,7 +359,17 @@ export function initApp(options = {}) {
                 guide();
             },
             stopped: () => {
-                if (own === generation) guide();
+                if (own === generation) {
+                    capture = null;
+                    operation = null;
+                    $('camera-panel').hidden = true;
+                    $('workspace').hidden = !client;
+                    heldResult = false;
+                    canSwitch = false;
+                    guide();
+                    if (returnFocus?.isConnected !== false) returnFocus?.focus?.();
+                    returnFocus = null;
+                }
             },
             error: value => {
                 if (own === generation) {
@@ -398,8 +422,10 @@ export function initApp(options = {}) {
                     try {
                         await refreshPeople();
                     } catch {
+                        if (own !== generation) return false;
                         message($('result').textContent + ' Saved status is confirmed; refresh the list when connected.');
                     }
+                    if (own !== generation) return false;
 
                     if (mode !== 'recognize') {
                         held = $('result').textContent;
@@ -424,6 +450,9 @@ export function initApp(options = {}) {
                         $('camera-status').textContent = failure.message;
                     }
                     return client.pending ? {pending: true} : false;
+                } finally {
+                    $('retry').hidden = !client?.pending;
+                    guide();
                 }
             }
         });

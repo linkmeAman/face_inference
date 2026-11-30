@@ -81,6 +81,7 @@ class MockDocument {
       }
       this.elements.set(id, el);
     }
+    this.elements.get('consent').parentElement = this.elements.get('consent');
     const video = this.elements.get('video');
     video.srcObject = {
       getVideoTracks: () => [{
@@ -665,7 +666,7 @@ describe('DX2 guided workspace', () => {
     assert.equal(enroll.disabled, true);
     assert.equal(check.disabled, true);
     const reason = el(enroll.getAttribute('aria-describedby'));
-    assert.match(reason.textContent, /Alice.*Check consent for this person first/);
+    assert.equal(reason.textContent, 'Tick this box before you enroll or check a face.');
     el('consent').checked = true;
     await el('consent').dispatchEvent({type: 'change'});
     assert.equal(enroll.disabled, false);
@@ -915,14 +916,120 @@ describe('DX2 guided workspace', () => {
     el('consent').checked = true;
     await el('people').children[0].children[3].children[0].click();
     const capture = FakeAutomaticCapture.lastInstance;
-    await capture.callbacks.batch({observations: [], template: [1], brightness: 100});
+    assert.equal(await capture.callbacks.batch({observations: [], template: [1], brightness: 100}), false);
     // AutomaticCapture stops itself after an enrollment batch, then notifies the UI.
     capture.stop();
     capture.callbacks.stopped();
     assert.doesNotThrow(() => app.guard());
+    assert.equal(el('workspace').hidden, false);
+    assert.equal(el('camera-panel').hidden, true);
+    assert.equal(app.getState().capture, null);
+    assert.equal(el('next-action').textContent, 'Next: Select Start recognition.');
+    assert.match(el('result').textContent, /Face enrolled/);
+    assert.equal(el('recognize').hidden, false);
     assert.equal(el('recognize').disabled, false);
     await el('recognize').click();
     assert.equal(FakeAutomaticCapture.lastInstance.mode, 'attendance');
+  });
+
+  test('superseded people refresh cannot overwrite newer results or failure state', async () => {
+    const {el, connect, app} = setup();
+    await connect();
+    const client = FakeFaceClient.lastInstance;
+    let release;
+    const get = client.get.bind(client);
+    client.get = path => path.endsWith('/people') && !release
+      ? new Promise(resolve => { release = resolve; }) : get(path);
+    const older = app.refreshPeople();
+    client.peopleResponse = [{id: 'a', name: 'Alice', state: 'PENDING'}];
+    await app.refreshPeople();
+    release([{id: 'a', name: 'Alice', state: 'NOT_ENROLLED'}]);
+    await older;
+    assert.equal(el('recognize').disabled, false);
+    assert.equal(el('people').children[0].children[2].textContent, 'Saved, approval pending');
+  });
+
+  test('settled save after Stop reconciles retry and controls without changing the result', async () => {
+    for (const fails of [false, true]) {
+      const {el, connect} = setup();
+      await connect();
+      const client = FakeFaceClient.lastInstance;
+      el('consent').checked = true;
+      await el('people').children[0].children[3].children[0].click();
+      let settle;
+      let started;
+      const sending = new Promise(resolve => { started = resolve; });
+      client.send = () => {
+        client.pending = {path: '/save'};
+        started();
+        return new Promise((resolve, reject) => { settle = () => {
+          if (fails) reject(Error('Offline'));
+          else { client.pending = null; resolve({state: 'ACTIVE'}); }
+        }; });
+      };
+      const batch = FakeAutomaticCapture.lastInstance.callbacks.batch({observations: [], template: [1], brightness: 100});
+      await sending;
+      await el('stop-camera').click();
+      const message = el('result').textContent;
+      settle();
+      await batch;
+      assert.equal(el('result').textContent, message);
+      assert.equal(el('retry').hidden, !fails);
+      assert.equal(el('refresh').disabled, fails);
+    }
+  });
+
+  test('old capture refresh cannot update a replacement camera on success or failure', async () => {
+    for (const fails of [false, true]) {
+      const {el, connect, app} = setup();
+      await connect();
+      const client = FakeFaceClient.lastInstance;
+      el('consent').checked = true;
+      await el('people').children[0].children[3].children[0].click();
+      let settle;
+      let started;
+      const refreshing = new Promise(resolve => { started = resolve; });
+      client.get = () => new Promise((resolve, reject) => { settle = () => fails ? reject(Error('Offline')) : resolve(client.peopleResponse); started(); });
+      const batch = FakeAutomaticCapture.lastInstance.callbacks.batch({observations: [], template: [1], brightness: 100});
+      await refreshing;
+      await el('stop-camera').click();
+      await app.start('recognize');
+      FakeAutomaticCapture.lastInstance.callbacks.status('New camera');
+      settle();
+      await batch;
+      assert.equal(el('camera-status').textContent, 'New camera');
+      assert.equal(el('result').textContent, '');
+      assert.equal(el('next-action').textContent, 'Next: Follow the camera instructions.');
+    }
+  });
+
+  test('failed refresh disables stale actions and selects Refresh guidance', async () => {
+    const {el, connect, step} = setup();
+    await connect();
+    el('consent').checked = true;
+    FakeFaceClient.lastInstance.peopleError = Error('Offline');
+    await el('refresh').click();
+    assert.equal(el('recognize').disabled, true);
+    assert.equal(el('people').children[0].children[3].children[0].disabled, true);
+    assert.match(el('next-action').textContent, /Refresh/);
+    assert.notEqual(el('step-5').ariaCurrent, 'step');
+  });
+
+  test('people without faces only offer enrollment and consent reason is shared', async () => {
+    const {el, connect, app} = setup();
+    await connect();
+    FakeFaceClient.lastInstance.peopleResponse = [
+      {id: 'a', name: 'Alice', state: 'NOT_ENROLLED'},
+      {id: 'b', name: 'Bob', state: 'ACTIVE'}
+    ];
+    await app.refreshPeople();
+    const rows = el('people').children;
+    const first = rows[0].children[3].children;
+    const second = rows[1].children[3].children;
+    assert.deepEqual(first.filter(node => node.tagName === 'BUTTON').map(node => node.textContent), ['Enroll']);
+    assert.equal(first[0].getAttribute('aria-describedby'), second[0].getAttribute('aria-describedby'));
+    assert.equal(first[0].getAttribute('aria-describedby'), second[2].getAttribute('aria-describedby'));
+    assert.ok(![...first, ...second].some(node => node.tagName === 'SPAN' && /consent/i.test(node.textContent)));
   });
 
   test('auto-ID refresh cannot save into a different collection or bypass a new pending save', async () => {
