@@ -143,6 +143,7 @@ Configuration and data live in `<home>`. Back up `config.json` AND `faces.sqlite
 | Document | Purpose |
 | --- | --- |
 | [docs/START-HERE.md](docs/START-HERE.md) | Beginner step-by-step walkthrough: install, run, enroll, recognize, and backup in 10 minutes |
+| [docs/testing.md](docs/testing.md) | Try the webcam demo and run automated checks |
 | [docs/architecture.md](docs/architecture.md) | Two-tier architecture, sequence diagrams, data model, trust boundaries |
 | [docs/common-problems.md](docs/common-problems.md) | Beginner troubleshooting and error fix guide |
 | [docs/contract.md](docs/contract.md) | Model contracts, preprocessing specs, and lifecycle states |

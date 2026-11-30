@@ -218,15 +218,15 @@ Click the **Enroll** button next to Alice Smith in the People table:
    - `Move closer`: Face bounding box is too small in the camera view.
    - `Improve lighting and try again.`: Scene is underexposed or overexposed.
    - `Only one face at a time`: More than one person is visible in frame.
-   - `Face saved for evaluation. Approval is pending.`: Successful enrollment in default evaluation mode! The biometric [template](glossary.md#template-embedding) is encrypted and saved.
+   - `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`: Successful enrollment in default evaluation mode! The biometric [template](glossary.md#template-embedding) is encrypted and saved.
 
 ![Camera panel during enrollment showing circular alignment guide overlay and status text](images/step6-enrolling.png)
 *(Note: Your own webcam will display your live face here; this test capture uses a synthetic test pattern.)*
 
 > [!NOTE]
 > ### Why does it say "Approval is pending"?
-> If you see `Face saved for evaluation. Approval is pending.`, do not worry: **this is completely normal and means enrollment succeeded!**  
-> The service operates in [evaluation mode](glossary.md#evaluation-mode) by default. In evaluation mode, all newly enrolled facial templates are stored with state `PENDING`. Crucially, **face recognition already works immediately against PENDING faces** (`src/face_inference/service.py:203`). When you test recognition in Step 7, the system will match against this face and report an `Evaluation suggestion`. The state word `ACTIVE` and the message `Face enrolled.` appear only after an approved matching policy is formally loaded and activated.
+> If you see `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`, do not worry: **this is completely normal and means enrollment succeeded!**
+> The service operates in [evaluation mode](glossary.md#evaluation-mode) by default. In evaluation mode, all newly enrolled facial templates are stored with state `PENDING`. Crucially, **face recognition already works immediately against PENDING faces** (`src/face_inference/service.py:203`). When you test recognition in Step 7, the system will match against this face and report a `Possible match`. The state word `ACTIVE` and the message `Face enrolled.` appear only after an approved matching policy is formally loaded and activated.
 
 ### What the state words in the People table mean
 The People table displays the exact biometric lifecycle status for each person:
@@ -238,7 +238,7 @@ The People table displays the exact biometric lifecycle status for each person:
 
 ![People table showing Alice Smith with status PENDING and confirmation message](images/step6-people-table.png)
 
-- **You should see:** The camera panel closes and the table updates to display Face status `PENDING` next to Alice Smith with the confirmation message: `Face saved for evaluation. Approval is pending.`
+- **You should see:** The camera panel closes and the table updates to display Face status `PENDING` next to Alice Smith with the confirmation message: `Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.`
 - **If you do not see that:** see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied) or [docs/common-problems.md#black-camera-screen](common-problems.md#black-camera-screen).
 
 ---
@@ -252,11 +252,11 @@ Now test recognizing the enrolled face:
 3. **What the messages mean:**
    - `Ready to scan`: Camera is active and waiting for a subject to appear.
    - `Recognizing...`: A face is detected and its feature vector is being computed.
-   - `Evaluation suggestion: Alice Smith (unverified)`: The system matched the face to Alice Smith in [evaluation mode](glossary.md#evaluation-mode).
-   - `Matched: Alice Smith`: Confirmed match when operating in approved mode.
-   - `Face not recognized. `: No enrolled face in the collection matched above the confidence threshold.
+   - `Possible match: Alice Smith (unverified). Move away before the next scan.`: The system matched the face to Alice Smith in [evaluation mode](glossary.md#evaluation-mode).
+   - `Matched: Alice Smith. Move away before the next scan.`: Confirmed match when operating in approved mode.
+   - `No match found. Adjust lighting or position and try again.`: No enrolled face in the collection matched above the confidence threshold.
 
-- **You should see:** The screen highlights the match with: `Evaluation suggestion: Alice Smith (unverified)` (or `Matched: Alice Smith` in approved mode).
+- **You should see:** The screen highlights the match with: `Possible match: Alice Smith (unverified). Move away before the next scan.` (or `Matched: Alice Smith. Move away before the next scan.` in approved mode).
 - **If you do not see that:** see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied).
 
 ---
