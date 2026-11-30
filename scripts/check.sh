@@ -26,6 +26,13 @@ python -c 'import pytest' 2>/dev/null || {
 }
 python -m pytest -q
 
+echo '==> Build package'
+command -v npm >/dev/null 2>&1 || {
+    echo 'npm missing. Install Node.js and npm: nvm install 22' >&2
+    exit 1
+}
+npm run build --prefix packages/face-capture
+
 echo '==> JS app tests'
 command -v node >/dev/null 2>&1 || {
     echo 'Node.js missing. Install Node.js and npm: nvm install 22' >&2
@@ -34,10 +41,6 @@ command -v node >/dev/null 2>&1 || {
 node --test tests/js/*.test.mjs
 
 echo '==> Package tests'
-command -v npm >/dev/null 2>&1 || {
-    echo 'npm missing. Install Node.js and npm: nvm install 22' >&2
-    exit 1
-}
 npm test --prefix packages/face-capture
 
 if [ "${1:-}" = '--no-e2e' ]; then

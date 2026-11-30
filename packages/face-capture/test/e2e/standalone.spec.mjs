@@ -25,7 +25,7 @@ test.describe('standalone demo', () => {
     home = fs.mkdtempSync(path.join(os.tmpdir(), 'face-demo-e2e-'));
     const env = { ...process.env };
     for (const key of Object.keys(env)) if (key.toUpperCase().startsWith('FACE_')) delete env[key];
-    Object.assign(env, { HOME: home, BROWSER: 'true', PYTHONPATH: path.join(repoRoot, 'src'), PYTHONUNBUFFERED: '1' });
+    Object.assign(env, { HOME: home, USERPROFILE: home, BROWSER: 'true', PYTHONPATH: path.join(repoRoot, 'src'), PYTHONUNBUFFERED: '1' });
     server = spawn(python, ['-m', 'face_inference', 'demo'], { cwd: repoRoot, env });
     serverClosed = new Promise(resolve => server.once('close', resolve));
     server.stderr.on('data', chunk => { stderr += chunk; });

@@ -1,9 +1,12 @@
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell script")
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/check.sh"
 
@@ -51,6 +54,7 @@ def test_stages_run_in_order_from_any_directory(harness):
     assert commands == [
         "python -m ruff check src tests tools",
         "python -m pytest -q",
+        "npm run build --prefix packages/face-capture",
         "node --test tests/js/example.test.mjs",
         "npm test --prefix packages/face-capture",
         "npm run test:e2e --prefix packages/face-capture",
@@ -69,7 +73,13 @@ def test_no_e2e_skips_stage_and_dependencies(harness):
     (root / "node_modules/@playwright/test").rmdir()
     result, commands = run("--no-e2e")
     assert result.returncode == 0
-    assert len(commands) == 4
+    assert commands == [
+        "python -m ruff check src tests tools",
+        "python -m pytest -q",
+        "npm run build --prefix packages/face-capture",
+        "node --test tests/js/example.test.mjs",
+        "npm test --prefix packages/face-capture",
+    ]
     assert "SKIPPED" in result.stdout
 
 
@@ -80,7 +90,10 @@ def test_missing_tool_prints_install_command(harness):
     assert result.returncode != 0
     assert "npm" in result.stdout + result.stderr
     assert "install" in result.stdout + result.stderr
-    assert len(commands) == 3
+    assert commands == [
+        "python -m ruff check src tests tools",
+        "python -m pytest -q",
+    ]
 
 
 def test_missing_python_module_prints_install_command(harness):
@@ -97,4 +110,10 @@ def test_missing_e2e_dependencies_print_install_commands(harness):
     result, commands = run()
     assert result.returncode != 0
     assert "npm ci" in result.stdout + result.stderr
-    assert len(commands) == 4
+    assert commands == [
+        "python -m ruff check src tests tools",
+        "python -m pytest -q",
+        "npm run build --prefix packages/face-capture",
+        "node --test tests/js/example.test.mjs",
+        "npm test --prefix packages/face-capture",
+    ]
