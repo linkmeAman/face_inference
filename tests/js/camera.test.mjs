@@ -103,3 +103,10 @@ test('progress counts suitable observations, preserves accepted progress and ver
   assert.deepEqual(progress.slice(-5),[.2,.4,.6,.8,1]);assert.equal(h.capture.active,false);
  });
 });
+
+test('camera failures retain their message and provide machine codes',async()=>{
+ for(const [name,code] of [['NotAllowedError','CAMERA_DENIED'],['NotFoundError','NO_CAMERA'],['NotReadableError','CAMERA_IN_USE']])
+  await cameraHarness(async h=>{let received;h.capture.callbacks.error=(...args)=>{received=args;};await h.capture.start('enroll');assert.deepEqual(received,[name==='NotAllowedError'?'Allow camera access, then retry':'Unavailable',code]);},{getUserMedia:()=>{throw Object.assign(Error('Unavailable'),{name});}});
+ await cameraHarness(async h=>{let received;h.capture.callbacks.error=(...args)=>{received=args;};await h.capture.start('enroll');h.capture.recoveryAttempts=2;await h.capture.recover('camera');assert.deepEqual(received,['Camera stopped. Tap Retry to continue.','CAMERA_STOPPED']);});
+ await cameraHarness(async h=>{let received;h.capture.callbacks.error=(...args)=>{received=args;};h.capture.config={...config,capture_timeout_ms:5};h.capture.start('enroll');await new Promise(resolve=>setTimeout(resolve,20));assert.deepEqual(received,['Camera or face collection timed out; retry','CAPTURE_TIMEOUT']);},{getUserMedia:()=>new Promise(()=>{})});
+});
