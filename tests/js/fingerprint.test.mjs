@@ -45,7 +45,9 @@ class MockDocument {
       'collection', 'collection-id', 'collection-name', 'add-collection', 'collection-create', 'refresh',
       'recognize', 'person-id', 'person-name', 'add-person', 'consent',
       'people', 'empty', 'camera-panel', 'camera-title', 'switch-camera',
-      'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry'
+      'stop-camera', 'video', 'overlay', 'progress', 'progress-text', 'camera-status', 'result', 'retry',
+      'switch-camera-reason', 'manage', 'manage-link', 'recognize-intro', 'recognition-result',
+      'scan-again', 'stop-recognition', 'step-1', 'step-2', 'step-3'
     ];
     for (const id of ids) {
       const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
@@ -204,7 +206,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
 
     // Table structure: tbody -> tr -> td[3] (actions) -> button[0] (enroll)
     const row = doc.getElementById('people').children[0];
-    const enrollBtn = row.children[3].children[0];
+    const enrollBtn = row.children[2].children[0];
     await enrollBtn.click();
 
     const capture = FakeAutomaticCapture.lastInstance;
@@ -243,7 +245,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
     doc.getElementById('consent').checked = true;
 
     const row = doc.getElementById('people').children[0];
-    const enrollBtn = row.children[3].children[0];
+    const enrollBtn = row.children[2].children[0];
     await enrollBtn.click();
 
     const capture = FakeAutomaticCapture.lastInstance;
@@ -283,7 +285,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
       doc.getElementById('consent').checked = true;
 
       const row = doc.getElementById('people').children[0];
-      const enrollBtn = row.children[3].children[0];
+      const enrollBtn = row.children[2].children[0];
       await enrollBtn.click();
 
       const capture = FakeAutomaticCapture.lastInstance;

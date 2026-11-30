@@ -22,6 +22,8 @@ class MockElement {
   setAttribute(name, value) { this.attributes[name] = String(value); }
   getAttribute(name) { return this.attributes[name] ?? null; }
   focus() { this.ownerDocument.activeElement = this; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
   get value() {
     return this._value;
   }
@@ -74,7 +76,7 @@ class MockDocument {
       'wizard-person', 'wizard-recognize', 'wizard-next', 'wizard-hint',
       'error-card', 'error-title', 'error-detail', 'error-action', 'existing-people',
       'first-collection', 'collect-explanation', 'progress-text', 'manage', 'manage-link',
-      'enroll-another', 'scan-again', 'stop-recognition', 'copy-command'
+      'enroll-another', 'scan-again', 'stop-recognition', 'copy-command', 'recognize-intro', 'manage-close', 'recognition-result', 'recognition-title', 'recognition-detail'
     ];
     for (const id of ids) {
       const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
@@ -251,9 +253,7 @@ describe('Face workspace app.mjs', () => {
     assert.equal(doc.getElementById('token').value, '');
     assert.equal(doc.getElementById('connection').hidden, true);
     assert.equal(doc.getElementById('workspace').hidden, false);
-    assert.equal(doc.getElementById('notice').hidden, false);
-    assert.equal(doc.getElementById('notice').textContent, 'Approved matching policy loaded. Use this workspace only for the policy’s validated scope.');
-    assert.equal(doc.getElementById('result').textContent, 'Connected.');
+    assert.equal(doc.getElementById('result').textContent, '');
     assert.equal(doc.getElementById('collection').value, 'team-1');
     assert.equal(doc.getElementById('recognize').disabled, false);
 
@@ -262,10 +262,10 @@ describe('Face workspace app.mjs', () => {
     assert.equal(tbody.children.length, 1);
     const row = tbody.children[0];
     assert.equal(row.children[0].textContent, 'Alice');
-    assert.equal(row.children[1].textContent, 'p-1');
-    assert.equal(row.children[2].textContent, 'Enrolled');
-    assert.equal(row.children[2].getAttribute('title'), 'ACTIVE');
-    const actionsCell = row.children[3];
+    assert.equal(row.children[0].children[0].textContent, 'p-1');
+    assert.equal(row.children[1].textContent, 'Enrolled');
+    assert.equal(row.children[1].getAttribute('title'), 'ACTIVE');
+    const actionsCell = row.children[2];
     assert.equal(actionsCell.children.length, 6);
     assert.equal(actionsCell.children[0].textContent, 'Enroll');
     assert.equal(actionsCell.children[2].textContent, 'Check face');
@@ -284,7 +284,7 @@ describe('Face workspace app.mjs', () => {
     initApp({ doc: collectDoc, win, FaceClient: CollectClient, AutomaticCapture: FakeAutomaticCapture });
     collectDoc.getElementById('token').value = 'tok';
     await collectDoc.getElementById('connect').click();
-    assert.equal(collectDoc.getElementById('notice').textContent, 'Collection mode: faces are saved; recognition is unavailable.');
+    assert.equal(collectDoc.getElementById('collect-explanation').hidden, false);
 
     // Test evaluation mode
     const evalDoc = new MockDocument();
@@ -297,7 +297,7 @@ describe('Face workspace app.mjs', () => {
     initApp({ doc: evalDoc, win, FaceClient: EvalClient, AutomaticCapture: FakeAutomaticCapture });
     evalDoc.getElementById('token').value = 'tok';
     await evalDoc.getElementById('connect').click();
-    assert.equal(evalDoc.getElementById('notice').textContent, 'Evaluation mode: recognition suggestions are provisional and unverified. They do not establish liveness or trigger actions.');
+    assert.equal(evalDoc.getElementById('collect-explanation').hidden, true);
   });
 
   test('consent guard: enrollment/observation throws error when consent checkbox is unchecked', async () => {
@@ -305,7 +305,7 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
 
     doc.getElementById('consent').checked = false;
-    const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
+    const enrollBtn = doc.getElementById('people').children[0].children[2].children[0];
     await enrollBtn.click();
 
     assert.equal(doc.getElementById('error-detail').textContent, 'Confirm consent for the selected person before capture');
@@ -344,7 +344,7 @@ describe('Face workspace app.mjs', () => {
 
     // Delete face (canceled)
     win.confirmAnswer = false;
-    const deleteBtn = doc.getElementById('people').children[0].children[3].children[4];
+    const deleteBtn = doc.getElementById('people').children[0].children[2].children[4];
     await deleteBtn.click();
     assert.equal(win.lastConfirmPrompt, 'Delete the saved face and capture evidence for Alice?');
     const deleteCallsBefore = client.calls.filter(c => c.method === 'DELETE');
@@ -382,7 +382,7 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
     doc.getElementById('consent').checked = true;
 
-    const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
+    const enrollBtn = doc.getElementById('people').children[0].children[2].children[0];
     await enrollBtn.click();
 
     const capture = FakeAutomaticCapture.lastInstance;
@@ -450,7 +450,9 @@ describe('Face workspace app.mjs', () => {
       brightness: 50
     });
 
-    assert.deepEqual(batchResult, { waitForDeparture: true });
+    assert.equal(batchResult, false);
+    assert.equal(doc.getElementById('camera-panel').hidden, true);
+    assert.equal(doc.getElementById('scan-again').hidden, false);
     const recCalls = client.calls.filter(c => c.path.includes('/recognitions'));
     assert.equal(recCalls.length, 1);
     const body = recCalls[0].body;
@@ -458,7 +460,9 @@ describe('Face workspace app.mjs', () => {
     assert.equal(body.person_id, undefined); // No person_id in recognition
     assert.equal(body.consent, undefined);
     assert.equal(body.device, undefined);
-    assert.equal(doc.getElementById('result').textContent, 'Matched: Alice. Move away before the next scan.');
+    assert.equal(doc.getElementById('recognition-title').textContent, 'Looks like Alice');
+    assert.equal(doc.getElementById('recognition-detail').textContent, 'Unverified suggestion — not proof of identity');
+    assert.equal(doc.getElementById('result').textContent, '');
   });
 
   test('result event: dispatches face-result CustomEvent and formats all outcome states', async () => {
@@ -466,8 +470,8 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
 
     const states = [
-      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Looks like Bob — unverified suggestion, not proof of identity.'],
-      [{ state: 'MATCHED', person_name: 'Bob' }, 'Matched: Bob. Move away before the next scan.'],
+      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Looks like Bob — Unverified suggestion — not proof of identity'],
+      [{ state: 'MATCHED', person_name: 'Bob' }, 'Looks like Bob — Unverified suggestion — not proof of identity'],
       [{ state: 'PENDING' }, 'Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.'],
       [{ state: 'ACTIVE' }, 'Face enrolled. Select Start recognition.'],
       [{ state: 'REJECTED_DUPLICATE', ambiguous: true }, 'Face was not enrolled. This capture conflicts with multiple saved people. Check the existing people or try again.'],
@@ -493,7 +497,7 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
     doc.getElementById('consent').checked = true;
 
-    const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
+    const enrollBtn = doc.getElementById('people').children[0].children[2].children[0];
     await enrollBtn.click();
     const capture1 = FakeAutomaticCapture.lastInstance;
 
@@ -501,7 +505,7 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('stop-camera').click();
     assert.equal(capture1.active, false);
     assert.equal(doc.getElementById('camera-panel').hidden, true);
-    assert.equal(doc.getElementById('result').textContent, 'Camera stopped.');
+    assert.equal(doc.getElementById('result').textContent, '');
 
     // Stale callbacks from capture1 must be ignored
     capture1.callbacks.status('Stale status');
@@ -524,7 +528,7 @@ describe('Face workspace app.mjs', () => {
     doc.getElementById('consent').checked = true;
 
     // Start enrollment
-    const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
+    const enrollBtn = doc.getElementById('people').children[0].children[2].children[0];
     await enrollBtn.click();
     const capture = FakeAutomaticCapture.lastInstance;
 
@@ -550,7 +554,7 @@ describe('Face workspace app.mjs', () => {
 
     // Stop camera with pending save warns user
     await doc.getElementById('stop-camera').click();
-    assert.equal(doc.getElementById('result').textContent, 'Camera stopped. A submitted request may have saved; use Retry save.');
+    assert.equal(doc.getElementById('result').textContent, '');
 
     // Beforeunload event prevents unloading when client.pending
     let prevented = false;
@@ -575,7 +579,7 @@ describe('Face workspace app.mjs', () => {
     doc.getElementById('consent').checked = true;
 
     const client = FakeFaceClient.lastInstance;
-    const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
+    const enrollBtn = doc.getElementById('people').children[0].children[2].children[0];
     await enrollBtn.click();
     const capture = FakeAutomaticCapture.lastInstance;
 
@@ -659,7 +663,7 @@ describe('DX2 guided workspace', () => {
       assert.equal(el('recognize').disabled, false);
     }
     client.peopleResponse[0].state = 'RECAPTURE_REQUIRED';
-    await el('people').children[0].children[3].children[4].click();
+    await el('people').children[0].children[2].children[4].click();
     step(4);
     client.peopleResponse = [];
     await app.refreshPeople();
@@ -669,7 +673,7 @@ describe('DX2 guided workspace', () => {
   test('row consent reasons, camera and pending priorities update without losing Retry save', async () => {
     const {doc, el, app, connect, step} = setup();
     await connect();
-    const actions = el('people').children[0].children[3];
+    const actions = el('people').children[0].children[2];
     const enroll = actions.children[0];
     const check = actions.children[2];
     assert.equal(enroll.disabled, true);
@@ -783,17 +787,17 @@ describe('DX2 guided workspace', () => {
     client.peopleResponse = [];
     await app.refreshCollections();
     assert.equal(el('add-person').className, '');
-    assert.equal(el('recognize').className, 'secondary');
+    assert.equal(el('recognize').className, '');
     client.peopleResponse = [{id: 'a', name: 'Alice', state: 'NOT_ENROLLED'}, {id: 'b', name: 'Bob', state: 'PENDING'}];
     await app.refreshPeople();
-    assert.equal(el('people').children[0].children[2].textContent, 'No face yet');
-    assert.equal(el('people').children[0].children[2].getAttribute('title'), 'NOT_ENROLLED');
-    assert.equal(el('people').children[1].children[2].textContent, 'Saved, approval pending');
-    assert.equal(el('people').children[1].children[2].getAttribute('title'), 'PENDING');
+    assert.equal(el('people').children[0].children[1].textContent, 'No face yet');
+    assert.equal(el('people').children[0].children[1].getAttribute('title'), 'NOT_ENROLLED');
+    assert.equal(el('people').children[1].children[1].textContent, 'Saved, approval pending');
+    assert.equal(el('people').children[1].children[1].getAttribute('title'), 'PENDING');
     assert.equal(el('recognize').className, '');
     client.peopleResponse[1].state = 'NOT_ENROLLED';
     await app.refreshPeople();
-    const buttons = el('people').children.flatMap(row => row.children[3].children.filter(child => child.tagName === 'BUTTON'));
+    const buttons = el('people').children.flatMap(row => row.children[2].children.filter(child => child.tagName === 'BUTTON'));
     assert.equal(buttons.filter(button => button.className === '').length, 1);
     assert.equal(buttons[0].textContent, 'Enroll');
     assert.equal(buttons[0].className, '');
@@ -820,7 +824,7 @@ describe('DX2 guided workspace', () => {
       assert.equal(el('camera-panel').hidden, false);
       await el('stop-camera').click();
       assert.equal(el('workspace').hidden, false);
-      assert.equal(el('result').textContent, 'Camera stopped.');
+      assert.equal(el('result').textContent, '');
     }
   });
 
@@ -866,12 +870,11 @@ describe('DX2 guided workspace', () => {
     const capture = FakeAutomaticCapture.lastInstance;
     const client = FakeFaceClient.lastInstance;
     client.sendResponse = {state: 'SUGGESTED', person_name: 'Alice'};
-    assert.deepEqual(await capture.callbacks.batch({observations: []}), {waitForDeparture: true});
-    step(5);
-    assert.equal(el('next-action').textContent, 'Next: Select Stop.');
+    assert.equal(await capture.callbacks.batch({observations: []}), false);
+    assert.equal(el('camera-panel').hidden, true);
+    assert.equal(el('scan-again').hidden, false);
     capture.callbacks.trackReset();
-    assert.equal(el('next-action').textContent, 'Next: Follow the camera instructions.');
-    await el('stop-camera').click();
+    assert.equal(el('camera-panel').hidden, true);
     client.collectionsResponse.push({id: 'empty-team', name: 'Empty team'});
     await el('refresh').click();
     client.peopleResponse = [];
@@ -926,7 +929,7 @@ describe('DX2 guided workspace', () => {
     const {el, connect, app} = setup();
     await connect();
     el('consent').checked = true;
-    await el('people').children[0].children[3].children[0].click();
+    await el('people').children[0].children[2].children[0].click();
     const capture = FakeAutomaticCapture.lastInstance;
     assert.equal(await capture.callbacks.batch({observations: [], template: [1], brightness: 100}), false);
     // AutomaticCapture stops itself after an enrollment batch, then notifies the UI.
@@ -958,7 +961,7 @@ describe('DX2 guided workspace', () => {
     release([{id: 'a', name: 'Alice', state: 'NOT_ENROLLED'}]);
     await older;
     assert.equal(el('recognize').disabled, false);
-    assert.equal(el('people').children[0].children[2].textContent, 'Saved, approval pending');
+    assert.equal(el('people').children[0].children[1].textContent, 'Saved, approval pending');
   });
 
   test('settled save after Stop reconciles retry and controls without changing the result', async () => {
@@ -967,7 +970,7 @@ describe('DX2 guided workspace', () => {
       await connect();
       const client = FakeFaceClient.lastInstance;
       el('consent').checked = true;
-      await el('people').children[0].children[3].children[0].click();
+      await el('people').children[0].children[2].children[0].click();
       let settle;
       let started;
       const sending = new Promise(resolve => { started = resolve; });
@@ -997,7 +1000,7 @@ describe('DX2 guided workspace', () => {
       await connect();
       const client = FakeFaceClient.lastInstance;
       el('consent').checked = true;
-      await el('people').children[0].children[3].children[0].click();
+      await el('people').children[0].children[2].children[0].click();
       let settle;
       let started;
       const refreshing = new Promise(resolve => { started = resolve; });
@@ -1022,7 +1025,7 @@ describe('DX2 guided workspace', () => {
     FakeFaceClient.lastInstance.peopleError = Error('Offline');
     await el('refresh').click();
     assert.equal(el('recognize').disabled, true);
-    assert.equal(el('people').children[0].children[3].children[0].disabled, true);
+    assert.equal(el('people').children[0].children[2].children[0].disabled, true);
     assert.match(el('next-action').textContent, /Refresh/);
     assert.notEqual(el('step-5').ariaCurrent, 'step');
   });
@@ -1036,8 +1039,8 @@ describe('DX2 guided workspace', () => {
     ];
     await app.refreshPeople();
     const rows = el('people').children;
-    const first = rows[0].children[3].children;
-    const second = rows[1].children[3].children;
+    const first = rows[0].children[2].children;
+    const second = rows[1].children[2].children;
     assert.deepEqual(first.filter(node => node.tagName === 'BUTTON').map(node => node.textContent), ['Enroll']);
     assert.equal(first[0].getAttribute('aria-describedby'), second[0].getAttribute('aria-describedby'));
     assert.equal(first[0].getAttribute('aria-describedby'), second[2].getAttribute('aria-describedby'));
@@ -1326,4 +1329,110 @@ test('W1 uses capture error codes even when browser messages are opaque', async 
     assert.equal(doc.getElementById('error-action').textContent, 'Try again');
     assert.equal(doc.getElementById('error-card').getAttribute('data-code'), code);
   }
+});
+
+test('W2 wizard has one canvas guide and a modal Manage entry', () => {
+  const html = readFileSync(new URL('../../src/face_inference/web/index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../src/face_inference/web/style.css', import.meta.url), 'utf8');
+  assert.match(html, /<dialog id="manage"/);
+  assert.doesNotMatch(css, /\.camera::after/);
+  assert.match(html, /Your name.*Enroll.*Recognize/s);
+});
+
+test('W2 hides noise and unavailable camera switching', async () => {
+  const doc = new MockDocument();
+  const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  assert.equal(el('result').textContent, '');
+  el('consent').checked = true;
+  await app.start('enroll', {id: 'p-1', name: 'Alice'});
+  FakeAutomaticCapture.lastInstance.callbacks.camera({canSwitch: false});
+  assert.equal(el('switch-camera').hidden, true);
+  await el('stop-camera').click();
+  assert.equal(el('result').textContent, '');
+});
+
+
+test('W2 recognition moves through ready, scanning, and result states', async () => {
+  const doc = new MockDocument();
+  const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  el('consent').checked = true;
+  await app.start('recognize');
+  assert.equal(el('progress').hidden, true);
+  assert.equal(el('progress-text').hidden, true);
+  FakeFaceClient.lastInstance.sendResponse = {state: 'UNKNOWN'};
+  await FakeAutomaticCapture.lastInstance.callbacks.batch({observations: []});
+  assert.equal(el('recognition-title').textContent, 'No match found');
+  assert.equal(el('recognition-result').hidden, false);
+  assert.equal(el('recognize').hidden, true);
+  assert.equal(el('scan-again').hidden, false);
+  await el('stop-recognition').click();
+  assert.equal(el('recognition-result').hidden, true);
+  assert.equal(el('recognize').hidden, false);
+});
+
+test('W2 Manage opens and closes', async () => {
+  const doc = new MockDocument();
+  initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  assert.equal(el('manage-link').hidden, true);
+  el('token').value = 'token';
+  await el('connect').click();
+  await el('manage-link').click();
+  assert.equal(el('manage').open, true);
+  await el('manage-close').click();
+  assert.equal(el('manage').open, false);
+});
+
+test('W2 starting capture from Manage closes the dialog', async () => {
+  const doc = new MockDocument();
+  const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  el('consent').checked = true;
+  await el('manage-link').click();
+  await app.start('enroll', {id: 'p-1', name: 'Alice'});
+  assert.equal(el('manage').open, false);
+  assert.equal(el('camera-panel').hidden, false);
+});
+
+
+test('W2 labels rejected and recapture statuses', async () => {
+  const doc = new MockDocument();
+  const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  FakeFaceClient.lastInstance.peopleResponse = [
+    {id: 'a', name: 'A', state: 'REJECTED_DUPLICATE'},
+    {id: 'b', name: 'B', state: 'RECAPTURE_REQUIRED'}
+  ];
+  await app.refreshPeople();
+  assert.equal(el('people').children[0].children[1].textContent, 'Not saved: face belongs to another person');
+  assert.equal(el('people').children[1].children[1].textContent, 'Needs a new capture');
+});
+
+test('existing-person choices only say "face saved" for a saved face', async () => {
+  class StatesClient extends FakeFaceClient {
+    constructor(...args) {
+      super(...args);
+      this.peopleResponse = [
+        {id: 'a', name: 'Ann', state: 'PENDING'}, {id: 'b', name: 'Bob', state: 'REJECTED_DUPLICATE'},
+        {id: 'c', name: 'Cy', state: 'NOT_ENROLLED'}, {id: 'd', name: 'Di', state: 'ACTIVE'}];
+    }
+  }
+  const doc = new MockDocument(), win = new MockWindow();
+  initApp({doc, win, FaceClient: StatesClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  assert.deepEqual(el('existing-people').children.map(button => button.textContent), [
+    'Continue as Ann · face saved', 'Continue as Bob · no face saved yet',
+    'Continue as Cy · no face saved yet', 'Continue as Di · face saved']);
 });

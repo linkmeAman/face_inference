@@ -12,7 +12,7 @@ button:disabled { opacity: .55; cursor: not-allowed; } button.secondary, button.
 .consent { display: flex; align-items: start; gap: 8px; font-weight: 400; line-height: 1.5; } .consent input { width: 20px; height: 20px; flex: none; }
 .steps { display: flex; gap: 8px; list-style: none; padding: 0; } .steps li { width: 24px; height: 24px; border-radius: 50%; background: #dbe4ef; color: #243c58; text-align: center; font-size: .8rem; } .steps li[aria-current=step] { background: #1453aa; color: #fff; }
 .command { padding: 12px; background: #eef2f7; border-radius: 8px; overflow-wrap: anywhere; } .command code { font-size: .9rem; }
-.camera { position: relative; width: 100%; aspect-ratio: 4/3; background: #111; overflow: hidden; border-radius: 12px; } .camera video, .camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; } .camera::after { content: ''; position: absolute; inset: 12% 25%; border: 3px solid white; border-radius: 50%; pointer-events: none; }
+.camera { position: relative; width: 100%; aspect-ratio: 4/3; background: #111; overflow: hidden; border-radius: 12px; } .camera video, .camera canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 progress { width: 100%; margin-top: 16px; } #camera-status { font-size: 1.25rem; font-weight: 600; }
 .error-card, .error, .success, .info { padding: 16px; border-radius: 8px; overflow-wrap: anywhere; } .error-card, .error { background: #ffebeb; color: #761d1d; } .error-card strong::before { content: '⚠ '; } .success { background: #e4f6e9; color: #14532d; } .info { background: #e8f1fd; color: #173f74; } #result:empty { display: none; }
 .hint, .disabled-reason { color: #43566b; font-size: .9rem; } details { margin: 16px 0; } summary { cursor: pointer; font-weight: 600; } table { width: 100%; border-collapse: collapse; } td, th { text-align: left; padding: 8px; border-bottom: 1px solid #bdc9d5; overflow-wrap: anywhere; } footer { font-size: .875rem; border-top: 1px solid #bdc9d5; padding-top: 16px; }
@@ -20,3 +20,27 @@ progress { width: 100%; margin-top: 16px; } #camera-status { font-size: 1.25rem;
 @media (max-width: 480px) { main { padding: 20px 16px; } table { display: block; overflow-x: auto; } }
 @media (prefers-color-scheme: dark) { :root { color: #edf3fa; background: #101925; } main { background: #1c2a3a; } .command { background: #293c50; } button.secondary, button.link { color: #a9d0ff; border-color: #a9d0ff; } .hint, .disabled-reason { color: #c6d5e5; } }
 @media (prefers-reduced-motion: no-preference) { button { transition: background-color .15s, color .15s; } }
+
+.header-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.header-row p { margin: 0; }
+.steps { flex-wrap: wrap; gap: 12px; }
+.steps li { width: auto; height: auto; background: none; display: flex; align-items: center; gap: 8px; font-size: .875rem; }
+.steps li span { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #dbe4ef; color: #243c58; }
+.steps li[aria-current=step] { background: none; color: inherit; font-weight: 700; }
+.steps li[aria-current=step] span { background: #1453aa; color: white; }
+h2 { font-size: 1.5rem; }
+dialog { width: min(680px, calc(100% - 32px)); max-height: 90vh; border: 0; border-radius: 16px; padding: 32px; color: inherit; background: #fff; }
+dialog::backdrop { background: #0009; }
+td small { display: block; opacity: .7; }
+td button { padding: 8px; margin-right: 4px; }
+@media (max-width: 480px) { main, dialog { padding: 20px; } h2 { font-size: 1.25rem; } }
+@media (prefers-color-scheme: dark) { dialog { background: #1c2a3a; } }
+@media (prefers-color-scheme: dark) { .steps li { color: inherit; } }
+/* Manage table: keep names on one line and the row actions compact */
+#manage td:first-child { white-space: nowrap; }
+#manage td:last-child { white-space: nowrap; }
+#manage td button { min-height: 36px; padding: 4px 10px; font-size: .875rem; }
+/* inline footer link must not inflate the wrapped line height */
+footer .link { min-height: 0; padding: 2px 4px; vertical-align: baseline; }
+/* the wizard's own hint line explains what is missing; the old per-checkbox reason only squeezed the label */
+.consent .disabled-reason { display: none; }

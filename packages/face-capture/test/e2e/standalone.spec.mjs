@@ -88,6 +88,13 @@ test.describe('standalone demo', () => {
     await expect(page.locator('#wizard-person')).toBeVisible();
     await page.locator('#manage-link').click();
     await expect(page.locator('#people')).toContainText('Alice Example');
+    await expect(page.locator('#manage')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#manage')).toBeHidden();
+    await expect(page.locator('#manage-link')).toBeFocused();
+    await page.locator('#manage-link').click();
+    await page.locator('#manage-close').click();
+    await expect(page.locator('#manage')).toBeHidden();
   });
 
   test('invalid fragment is scrubbed and ignored', async ({ page }) => {
