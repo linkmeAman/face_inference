@@ -31,16 +31,19 @@ def main():
     parser.add_argument('--no-backup', action='store_true', help='Skip the pre-rotation snapshot')
     parser.add_argument('--reset', action='store_true', help='Delete demo data after stopping the demo server')
     parser.add_argument('--yes', action='store_true', help='Confirm demo reset')
+    parser.add_argument('--open', action='store_true', help='Reopen the running demo')
     args = parser.parse_args()
     if args.command == 'demo':
+        if args.open and (args.reset or args.port is not None):
+            parser.error('--open cannot be combined with --reset or --port')
         if any((args.config is not None, args.host is not None, args.action is not None,
                 args.log_level is not None, args.collection is not None, args.output is not None,
                 args.input is not None, args.base_url is not None, args.from_dir is not None, args.no_backup)):
-            parser.error('demo accepts only --port, --reset and --yes')
+            parser.error('demo accepts only --port, --reset, --yes and --open')
         from .demo import main as demo_main
-        return demo_main(port=args.port, reset=args.reset, yes=args.yes)
-    if args.reset or args.yes:
-        parser.error('--reset and --yes require demo')
+        return demo_main(port=args.port, reset=args.reset, yes=args.yes, reopen=args.open)
+    if args.reset or args.yes or args.open:
+        parser.error('--reset, --yes and --open require demo')
     if args.command in ('init', 'serve', 'check', 'purge', 'export', 'backup', 'restore', 'rotate-key'):
         from .rotation import recover, rotate
         try:

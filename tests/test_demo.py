@@ -338,3 +338,133 @@ def test_reset_rejects_invalid_run_record(monkeypatch, tmp_path, record):
     sentinel.write_text('keep')
     assert run(monkeypatch, '--reset', '--yes') == 1
     assert sentinel.read_text() == 'keep'
+
+
+def test_enter_reopens_demo(monkeypatch, tmp_path, capsys):
+    import io
+    import threading
+
+    from face_inference import demo
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(demo, 'verify', lambda path: {'status': 'PASS'})
+    reopened = threading.Event()
+    class Input(io.StringIO):
+        def __iter__(self):
+            yield '\n'
+            reopened.set()
+
+    stdin = Input()
+    monkeypatch.setattr(stdin, 'isatty', lambda: True)
+    monkeypatch.setattr(sys, 'stdin', stdin)
+    home = tmp_path / '.face-inference-demo'
+    opened = []
+
+    def browser(uri):
+        opened.append((uri, (home / 'open.html').read_text()))
+        if len(opened) == 1:
+            (home / 'open.html').write_text('stale')
+        return True
+
+    monkeypatch.setattr(demo.webbrowser, 'open', browser)
+
+    class Server:
+        server_port = 12345
+        def __init__(self, address, service):
+            pass
+        def serve_forever(self):
+            assert reopened.wait(5)
+        def server_close(self):
+            pass
+
+    monkeypatch.setattr(demo, 'FaceHTTPServer', Server)
+    assert run(monkeypatch) == 0
+    token = json.loads((home / 'config.json').read_text())['api_token']
+    assert len(opened) == 2
+    assert all(uri == (home / 'open.html').as_uri() and token not in uri for uri, _ in opened)
+    assert token in opened[1][1]
+    output = capsys.readouterr().out
+    assert 'Lost the page? Press Enter here to open it again, already connected.' in output
+    assert 'Opened the demo page again.' in output
+    assert token not in output
+
+
+def test_open_missing_and_dead_demo(monkeypatch, tmp_path, capsys):
+    import socket
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    assert run(monkeypatch, '--open') == 1
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    (home / 'run.json').write_text('{"port":12345}')
+    def refused(*args, **kwargs):
+        raise ConnectionRefusedError
+    monkeypatch.setattr(socket, 'create_connection', refused)
+    assert run(monkeypatch, '--open') == 1
+    message = 'No demo is running. Start it with: face-inference demo'
+    assert capsys.readouterr().out.count(message) == 2
+
+
+def test_open_live_demo(monkeypatch, tmp_path, capsys):
+    import socket
+
+    from face_inference import demo
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    token = 'current-secret-token'
+    (home / 'config.json').write_text(json.dumps({'api_token': token}))
+    opened = []
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda uri: opened.append(uri) or True)
+    with socket.socket() as listener:
+        try:
+            listener.bind(('127.0.0.1', 0))
+        except PermissionError:
+            pytest.skip('Loopback sockets unavailable')
+        listener.listen()
+        port = listener.getsockname()[1]
+        (home / 'run.json').write_text(json.dumps({'port': port}))
+        assert run(monkeypatch, '--open') == 0
+    handoff = home / 'open.html'
+    assert token in handoff.read_text()
+    assert opened == [handoff.as_uri()]
+    if sys.platform != 'win32':
+        assert handoff.stat().st_mode & 0o777 == 0o600
+    output = capsys.readouterr().out
+    assert f'Opened the running demo at http://127.0.0.1:{port}/ (already connected).' in output
+    assert token not in output
+
+
+def test_open_uses_current_token(monkeypatch, tmp_path, capsys):
+    import socket
+    from contextlib import nullcontext
+
+    from face_inference import demo
+
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    home = tmp_path / '.face-inference-demo'
+    home.mkdir()
+    (home / '.face-inference-demo').touch()
+    (home / 'run.json').write_text('{"port":12345}')
+    (home / 'config.json').write_text('{"api_token":"current-secret-token"}')
+    calls = []
+    monkeypatch.setattr(socket, 'create_connection',
+                        lambda address, timeout: calls.append((address, timeout)) or nullcontext())
+    opened = []
+    monkeypatch.setattr(demo.webbrowser, 'open', lambda uri: opened.append(uri) or True)
+    assert run(monkeypatch, '--open') == 0
+    handoff = home / 'open.html'
+    assert calls == [(('127.0.0.1', 12345), 1)]
+    assert 'current-secret-token' in handoff.read_text()
+    assert opened == [handoff.as_uri()]
+    assert 'current-secret-token' not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('args', [('--open', '--reset'), ('--open', '--port', '1234')])
+def test_open_flag_conflicts(monkeypatch, args):
+    with pytest.raises(SystemExit) as error:
+        run(monkeypatch, *args)
+    assert error.value.code == 2
