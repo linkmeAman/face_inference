@@ -70,7 +70,11 @@ class MockDocument {
       'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry',
       'next-action', 'step-1', 'step-2', 'step-3', 'step-4', 'step-5',
       'collection-reason', 'add-collection-reason', 'add-person-reason',
-      'refresh-reason', 'recognize-reason', 'switch-camera-reason'
+      'refresh-reason', 'recognize-reason', 'switch-camera-reason',
+      'wizard-person', 'wizard-recognize', 'wizard-next', 'wizard-hint',
+      'error-card', 'error-title', 'error-detail', 'error-action', 'existing-people',
+      'first-collection', 'collect-explanation', 'progress-text', 'manage', 'manage-link',
+      'enroll-another', 'scan-again', 'stop-recognition', 'copy-command'
     ];
     for (const id of ids) {
       const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
@@ -232,7 +236,7 @@ describe('Face workspace app.mjs', () => {
   test('connection: requires token, displays error when token is empty', async () => {
     doc.getElementById('token').value = '   ';
     await doc.getElementById('connect').click();
-    assert.equal(doc.getElementById('result').textContent, 'Paste the token from your local terminal, then select Connect.');
+    assert.equal(doc.getElementById('error-detail').textContent, 'Paste the token from your local terminal, then select Connect.');
     assert.equal(doc.getElementById('connection').hidden, false);
     assert.equal(doc.getElementById('workspace').hidden, true);
   });
@@ -304,8 +308,10 @@ describe('Face workspace app.mjs', () => {
     const enrollBtn = doc.getElementById('people').children[0].children[3].children[0];
     await enrollBtn.click();
 
-    assert.equal(doc.getElementById('result').textContent, 'Confirm consent for the selected person before capture');
+    assert.equal(doc.getElementById('error-detail').textContent, 'Confirm consent for the selected person before capture');
     assert.equal(doc.getElementById('camera-panel').hidden, true);
+    assert.equal(FakeAutomaticCapture.lastInstance, null);
+    await assert.rejects(app.start('recognize'), /consent/i);
     assert.equal(FakeAutomaticCapture.lastInstance, null);
   });
 
@@ -368,7 +374,7 @@ describe('Face workspace app.mjs', () => {
     doc.getElementById('collection').value = 'team-invalid';
     await doc.getElementById('collection').dispatchEvent({ type: 'change' });
     assert.equal(doc.getElementById('collection').value, 'team-1');
-    assert.equal(doc.getElementById('result').textContent, 'Retry the unresolved save before changing person or collection');
+    assert.equal(doc.getElementById('error-title').textContent, 'We are not sure the last save finished');
   });
 
   test('enrollment request body and capture lifecycle', async () => {
@@ -384,7 +390,7 @@ describe('Face workspace app.mjs', () => {
     assert.equal(capture.active, true);
     assert.equal(capture.mode, 'enroll');
     assert.equal(doc.getElementById('camera-panel').hidden, false);
-    assert.equal(doc.getElementById('camera-title').textContent, 'Capture Alice');
+    assert.equal(doc.getElementById('camera-title').textContent, 'Enroll your face');
 
     // Exercise camera callback
     capture.callbacks.camera({ canSwitch: true });
@@ -418,13 +424,14 @@ describe('Face workspace app.mjs', () => {
     assert.equal(body.preprocessing_version, 'v1.0');
     assert.equal(body.lighting, 'measured-normal');
     assert.match(body.device, /^camera-[0-9a-f]{17,24}$/);
-    assert.equal(doc.getElementById('result').textContent, 'Face enrolled. Select Start recognition.');
-    assert.equal(doc.getElementById('camera-status').textContent, 'Face enrolled. Select Start recognition.');
+    assert.equal(doc.getElementById('result').textContent, "Face saved for Alice. In this demo it is marked 'pending approval', which is fine for testing.");
+    assert.equal(doc.getElementById('camera-status').textContent, "Face saved for Alice. In this demo it is marked 'pending approval', which is fine for testing.");
   });
 
   test('recognition request body and departure handling', async () => {
     doc.getElementById('token').value = 'tok';
     await doc.getElementById('connect').click();
+    doc.getElementById('consent').checked = true;
 
     await doc.getElementById('recognize').click();
 
@@ -432,7 +439,7 @@ describe('Face workspace app.mjs', () => {
     assert.ok(capture);
     assert.equal(capture.active, true);
     assert.equal(capture.mode, 'attendance');
-    assert.equal(doc.getElementById('camera-title').textContent, 'Recognize in Team One');
+    assert.equal(doc.getElementById('camera-title').textContent, 'Try recognition');
 
     const client = FakeFaceClient.lastInstance;
     client.sendResponse = { state: 'MATCHED', person_name: 'Alice' };
@@ -459,7 +466,7 @@ describe('Face workspace app.mjs', () => {
     await doc.getElementById('connect').click();
 
     const states = [
-      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Possible match: Bob (unverified). Move away before the next scan.'],
+      [{ state: 'SUGGESTED', person_name: 'Bob' }, 'Looks like Bob — unverified suggestion, not proof of identity.'],
       [{ state: 'MATCHED', person_name: 'Bob' }, 'Matched: Bob. Move away before the next scan.'],
       [{ state: 'PENDING' }, 'Face saved for evaluation; approval is pending. Select Start recognition to try an unverified suggestion.'],
       [{ state: 'ACTIVE' }, 'Face enrolled. Select Start recognition.'],
@@ -536,7 +543,7 @@ describe('Face workspace app.mjs', () => {
 
     assert.deepEqual(batchOutcome, { pending: true });
     assert.equal(doc.getElementById('retry').hidden, false);
-    assert.equal(doc.getElementById('result').textContent, 'Network timeout');
+    assert.equal(doc.getElementById('error-title').textContent, 'We are not sure the last save finished');
 
     // Pending guard prevents changing person or collection
     assert.throws(() => app.guard(), /Retry the unresolved save before changing person or collection/);
@@ -558,7 +565,7 @@ describe('Face workspace app.mjs', () => {
     client.retryResponse = { state: 'ACTIVE', person_name: 'Alice' };
     await doc.getElementById('retry').click();
     assert.equal(doc.getElementById('retry').hidden, true);
-    assert.equal(doc.getElementById('result').textContent, 'Face enrolled. Select Start recognition.');
+    assert.equal(doc.getElementById('result').textContent, "Face saved for Alice. In this demo it is marked 'pending approval', which is fine for testing.");
     assert.equal(client.pending, null);
   });
 
@@ -581,7 +588,7 @@ describe('Face workspace app.mjs', () => {
       brightness: 100
     });
 
-    assert.ok(doc.getElementById('result').textContent.includes('Saved status is confirmed; refresh the list when connected.'));
+    assert.ok(doc.getElementById('error-detail').textContent.includes('Saved status is confirmed; refresh the list when connected.'));
   });
 
   test('visibilitychange and pagehide listeners communicate with capture and lifecycle', async () => {
@@ -759,11 +766,11 @@ describe('DX2 guided workspace', () => {
     const html = readFileSync(new URL('../../src/face_inference/web/index.html', import.meta.url), 'utf8');
     assert.ok(html.indexOf('id="next-action"') < html.indexOf('id="result"'));
     assert.ok(html.indexOf('id="result"') < html.indexOf('id="camera-panel"'));
-    assert.ok(html.indexOf('id="camera-panel"') < html.indexOf('id="workspace"'));
+    assert.match(html, /id="wizard-person"/);
     assert.match(html, /id="result"[^>]*role="status"[^>]*aria-live="polite"/);
-    assert.match(html, /Collection name<input id="collection-name" placeholder="e.g. Front desk"/);
-    assert.match(html, /Person name<input id="person-name" placeholder="e.g. Alex"/);
-    assert.match(html, /I have this person's consent to capture and store their face for this purpose\./);
+    assert.match(html, /Name your collection/);
+    assert.match(html, /Your name/);
+    assert.match(html, /I agree that this demo may capture my face/);
     const {el, connect, app} = setup();
     await connect();
     const client = FakeFaceClient.lastInstance;
@@ -823,12 +830,13 @@ describe('DX2 guided workspace', () => {
     }
     const {doc, el, connect, app} = setup(FakeFaceClient, new MockWindow(), DeniedCapture);
     await connect();
+    el('consent').checked = true;
     doc.activeElement = el('recognize');
     await el('recognize').click();
     assert.equal(el('camera-panel').hidden, true);
     assert.equal(app.getState().capture, null);
     assert.equal(doc.activeElement, el('recognize'));
-    assert.equal(el('result').textContent, 'Allow camera access in your browser and device settings, then try again.');
+    assert.equal(el('error-title').textContent, 'Camera access is blocked');
   });
 
   test('real camera permission callback restores manual camera recovery', async () => {
@@ -840,18 +848,20 @@ describe('DX2 guided workspace', () => {
     }
     const {doc, el, connect, app} = setup(FakeFaceClient, new MockWindow(), DeniedCapture);
     await connect();
+    el('consent').checked = true;
     doc.activeElement = el('recognize');
     await el('recognize').click();
     assert.equal(el('camera-panel').hidden, true);
     assert.equal(app.getState().capture, null);
     assert.equal(doc.activeElement, el('recognize'));
-    assert.equal(el('result').textContent, 'Allow camera access in your browser and device settings, then try again.');
+    assert.equal(el('error-title').textContent, 'Camera access is blocked');
     assert.equal(el('recognize').disabled, false);
   });
 
   test('held results ask for Stop, track reset resumes instructions, and collection changes regress guidance', async () => {
     const {el, connect, step} = setup();
     await connect();
+    el('consent').checked = true;
     await el('recognize').click();
     const capture = FakeAutomaticCapture.lastInstance;
     const client = FakeFaceClient.lastInstance;
@@ -884,7 +894,7 @@ describe('DX2 guided workspace', () => {
     assert.equal(el('connection').hidden, true);
     assert.equal(el('workspace').hidden, false);
     assert.equal(el('token').value, '');
-    assert.equal(el('result').textContent, 'Connected, but the list could not load. Select Refresh to try again.');
+    assert.equal(el('error-detail').textContent, 'Could not load the list. Select Refresh to try again.');
     assert.match(el('next-action').textContent, /Refresh/);
     FakeFaceClient.lastInstance.recovered = true;
     await el('refresh').click();
@@ -927,7 +937,7 @@ describe('DX2 guided workspace', () => {
     assert.equal(el('camera-panel').hidden, true);
     assert.equal(app.getState().capture, null);
     assert.equal(el('next-action').textContent, 'Next: Select Start recognition.');
-    assert.match(el('result').textContent, /Face enrolled/);
+    assert.match(el('result').textContent, /Face saved for Alice/);
     assert.equal(el('recognize').hidden, false);
     assert.equal(el('recognize').disabled, false);
     await el('recognize').click();
@@ -1059,7 +1069,7 @@ describe('DX2 guided workspace', () => {
       client.release();
       await adding;
       assert.equal(client.calls.filter(call => call.method === 'POST').length, 0);
-      assert.match(el('result').textContent, pending ? /Retry the unresolved save/ : /Collection changed/);
+      assert.match(el(pending ? 'error-title' : 'error-detail').textContent, pending ? /not sure the last save finished/ : /Collection changed/);
     }
   });
 
@@ -1119,10 +1129,10 @@ describe('DX2 guided workspace', () => {
 
   test('failed handoff uses safe errors and preserves manual Connect recovery', async () => {
     for (const [failure, expected] of [
-      [Object.assign(Error('secret'), {code: 'AUTH_REQUIRED'}), 'The token was not accepted. Copy the token from the terminal running this demo and try again.'],
-      [new TypeError('secret'), "Can't reach the local service. Check that it is running, then try Connect again."],
-      [Object.assign(Error('secret'), {name: 'AbortError'}), "Can't reach the local service. Check that it is running, then try Connect again."],
-      [Error('secret'), 'Could not connect. Check the service and token, then try again.']
+      [Object.assign(Error('secret'), {code: 'AUTH_REQUIRED'}), 'This key is not valid any more'],
+      [new TypeError('secret'), "Can't reach the demo server"],
+      [Object.assign(Error('secret'), {name: 'AbortError'}), "Can't reach the demo server"],
+      [Error('secret'), 'Something went wrong']
     ]) {
       let rejected = true;
       class FailingClient extends FakeFaceClient {
@@ -1136,10 +1146,184 @@ describe('DX2 guided workspace', () => {
       assert.equal(win.location.hash, '');
       assert.equal(el('token').value, '');
       assert.equal(el('connection').hidden, false);
-      assert.equal(el('result').textContent, expected);
+      assert.equal(el('error-title').textContent, expected);
+      assert.doesNotMatch(el('error-detail').textContent, /secret/);
       rejected = false;
       await connect();
       assert.equal(el('connection').hidden, true);
     }
   });
+});
+
+test('W1 wizard exposes one screen per step and a private-key command', () => {
+  const html = readFileSync(new URL('../../src/face_inference/web/index.html', import.meta.url), 'utf8');
+  for (const id of ['connection', 'wizard-person', 'camera-panel', 'wizard-recognize']) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
+  assert.match(html, /face-inference token --config ~\/\.face-inference-demo\/config\.json/);
+  assert.match(html, /Who is enrolling\?/);
+  assert.match(html, /Try recognition/);
+});
+
+
+test('W1 consent and name gate the next step', async () => {
+  const doc = new MockDocument();
+  initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  doc.getElementById('token').value = 'token';
+  await doc.getElementById('connect').click();
+  const next = doc.getElementById('wizard-next');
+  assert.equal(next.disabled, true);
+  assert.match(doc.getElementById('wizard-hint').textContent, /name/i);
+  doc.getElementById('person-name').value = 'Aman';
+  await doc.getElementById('person-name').dispatchEvent({type: 'input'});
+  assert.equal(next.disabled, true);
+  assert.match(doc.getElementById('wizard-hint').textContent, /consent/i);
+  doc.getElementById('consent').checked = true;
+  await doc.getElementById('consent').dispatchEvent({type: 'change'});
+  assert.equal(next.disabled, false);
+});
+
+test('W1 selects an existing person, retries capture and advances after save', async () => {
+  const doc = new MockDocument(), win = new MockWindow();
+  initApp({doc, win, FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  assert.equal(el('wizard-person').hidden, false);
+  assert.equal(el('wizard-recognize').hidden, true);
+  await el('existing-people').children[0].click();
+  assert.equal(el('person-name').value, 'Alice');
+  el('consent').checked = true;
+  await el('consent').dispatchEvent({type: 'change'});
+  await el('wizard-next').click();
+  const first = FakeAutomaticCapture.lastInstance;
+  assert.equal(el('camera-panel').hidden, false);
+  assert.equal(el('wizard-person').hidden, true);
+  first.callbacks.captureState({state: 'DIFFERENT_FACE_DETECTED', retry: true});
+  assert.equal(el('error-card').hidden, false);
+  assert.equal(el('error-action').textContent, 'Try again');
+  await el('error-action').click();
+  const second = FakeAutomaticCapture.lastInstance;
+  assert.notEqual(second, first);
+  assert.equal(second.active, true);
+  await second.callbacks.batch({observations: [], template: [1], brightness: 100});
+  second.stop();
+  assert.equal(el('camera-panel').hidden, true);
+  assert.equal(el('wizard-recognize').hidden, false);
+  assert.match(el('result').textContent, /Face saved for Alice/);
+  assert.equal(FakeFaceClient.lastInstance.calls.filter(call => call.path.endsWith('/people') && call.method === 'POST').length, 0);
+});
+
+test('W1 maps errors to clear actions and opens Manage', async () => {
+  for (const [failure, title, action] of [
+    [new TypeError('fetch failed'), "Can't reach the demo server", 'Try again'],
+    [Object.assign(Error('hidden'), {code: 'AUTH_REQUIRED'}), 'This key is not valid any more', 'Try again'],
+    [Object.assign(Error('hidden'), {name: 'NotAllowedError'}), 'Camera access is blocked', 'Try again'],
+    [Error('Face capture timed out. Please try again.'), 'We could not get 5 clear photos in time', 'Try again'],
+    [Object.assign(Error('hidden'), {code: 'REJECTED_DUPLICATE'}), 'This face is already saved for another person', 'Manage']
+  ]) {
+    class FailingClient extends FakeFaceClient { async get(path) { if (path === '/api/v1/config' && (failure instanceof TypeError || failure.code === 'AUTH_REQUIRED')) throw failure; return super.get(path); } }
+    const doc = new MockDocument();
+    const app = initApp({doc, win: new MockWindow(), FaceClient: FailingClient, AutomaticCapture: FakeAutomaticCapture});
+    doc.getElementById('token').value = 'token';
+    await doc.getElementById('connect').click();
+    if (!(failure instanceof TypeError) && failure.code !== 'AUTH_REQUIRED') {
+      doc.getElementById('consent').checked = true;
+      await app.start('enroll', {id: 'p-1', name: 'Alice'});
+      const capture = FakeAutomaticCapture.lastInstance;
+      if (failure.code) { FakeFaceClient.lastInstance.sendError = failure; await capture.callbacks.batch({observations: [], template: [1], brightness: 100}); }
+      else capture.callbacks.error(failure.name === 'NotAllowedError' ? 'Allow camera access, then retry' : failure.message);
+    }
+    assert.equal(doc.getElementById('error-title').textContent, title);
+    assert.equal(doc.getElementById('error-action').textContent, action);
+  }
+  const doc = new MockDocument();
+  initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  doc.getElementById('token').value = 'token';
+  await doc.getElementById('connect').click();
+  await doc.getElementById('manage-link').click();
+  assert.equal(doc.getElementById('manage').open, true);
+  assert.equal(doc.getElementById('people').children[0].children[0].textContent, 'Alice');
+});
+
+test('W1 preserves error mapping when loading collections after connecting', async () => {
+  for (const [failure, title] of [
+    [Object.assign(Error('expired'), {code: 'TOKEN_EXPIRED'}), 'This key is not valid any more'],
+    [new TypeError('fetch failed'), "Can't reach the demo server"]
+  ]) {
+    class FailingClient extends FakeFaceClient {
+      async get(path) { if (path === '/api/v1/collections') throw failure; return super.get(path); }
+    }
+    const doc = new MockDocument();
+    initApp({doc, win: new MockWindow(), FaceClient: FailingClient, AutomaticCapture: FakeAutomaticCapture});
+    doc.getElementById('token').value = 'token';
+    await doc.getElementById('connect').click();
+    assert.equal(doc.getElementById('error-title').textContent, title);
+  }
+});
+
+test('W1 returns to Connect if the key expires while refreshing after a save', async () => {
+  const doc = new MockDocument();
+  const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  doc.getElementById('token').value = 'token';
+  await doc.getElementById('connect').click();
+  doc.getElementById('consent').checked = true;
+  await app.start('enroll', {id: 'p-1', name: 'Alice'});
+  FakeFaceClient.lastInstance.get = async () => { throw Object.assign(Error('expired'), {code: 'TOKEN_EXPIRED'}); };
+  await FakeAutomaticCapture.lastInstance.callbacks.batch({observations: [], template: [1], brightness: 100});
+  assert.equal(doc.getElementById('error-title').textContent, 'This key is not valid any more');
+  assert.equal(doc.getElementById('connection').hidden, false);
+});
+
+test('W1 copies only the documented command and requires a collection', async () => {
+  class EmptyClient extends FakeFaceClient {
+    constructor(options) { super(options); this.collectionsResponse = []; }
+  }
+  const doc = new MockDocument(), win = new MockWindow();
+  let copied;
+  win.navigator = {clipboard: {writeText: async value => { copied = value; }}};
+  initApp({doc, win, FaceClient: EmptyClient, AutomaticCapture: FakeAutomaticCapture});
+  await doc.getElementById('copy-command').click();
+  assert.equal(copied, 'face-inference token --config ~/.face-inference-demo/config.json');
+  doc.getElementById('token').value = 'token';
+  await doc.getElementById('connect').click();
+  doc.getElementById('person-name').value = 'Aman';
+  doc.getElementById('consent').checked = true;
+  await doc.getElementById('consent').dispatchEvent({type: 'change'});
+  assert.equal(doc.getElementById('wizard-next').disabled, true);
+  assert.match(doc.getElementById('wizard-hint').textContent, /collection/i);
+});
+
+test('W1 retries an unresolved person creation before opening the camera', async () => {
+  const doc = new MockDocument();
+  initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+  const el = id => doc.getElementById(id);
+  el('token').value = 'token';
+  await el('connect').click();
+  const client = FakeFaceClient.lastInstance;
+  client.sendError = Error('network'); client.setPendingOnError = true;
+  el('person-name').value = 'New Person'; el('consent').checked = true;
+  await el('wizard-next').click();
+  const pending = client.pending;
+  assert.equal(pending.body.id, 'new-person');
+  assert.equal(el('retry').hidden, false);
+  await el('retry').click();
+  assert.equal(client.calls.find(call => call.method === 'RETRY').request, pending);
+  assert.equal(FakeAutomaticCapture.lastInstance.mode, 'enroll');
+  assert.equal(el('camera-panel').hidden, false);
+});
+
+test('W1 uses capture error codes even when browser messages are opaque', async () => {
+  for (const [code, title] of [['CAMERA_DENIED', 'Camera access is blocked'], ['NO_CAMERA', 'No camera found'], ['CAPTURE_TIMEOUT', 'We could not get 5 clear photos in time']]) {
+    const doc = new MockDocument();
+    const app = initApp({doc, win: new MockWindow(), FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+    doc.getElementById('token').value = 'token';
+    await doc.getElementById('connect').click();
+    doc.getElementById('consent').checked = true;
+    await app.start('enroll', {id: 'p-1', name: 'Alice'});
+    FakeAutomaticCapture.lastInstance.callbacks.error('opaque browser error', code);
+    assert.equal(doc.getElementById('error-title').textContent, title);
+    assert.equal(doc.getElementById('error-action').textContent, 'Try again');
+    assert.equal(doc.getElementById('error-card').getAttribute('data-code'), code);
+  }
 });

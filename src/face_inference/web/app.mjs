@@ -43,6 +43,11 @@ export function initApp(options = {}) {
     let canSwitch = false;
     let returnFocus = null;
     let connecting = false;
+    let screen = 0;
+    let selectedPerson = null;
+    let retryOperation = null;
+    let errorAction = null;
+    const command = 'face-inference token --config ~/.face-inference-demo/config.json';
     const consentReason = doc.createElement('span');
     consentReason.id = 'consent-reason';
     consentReason.className = 'disabled-reason';
@@ -58,6 +63,10 @@ export function initApp(options = {}) {
     }
 
     function guide() {
+        const nameMissing = !$('person-name').value.trim();
+        const consentMissing = !$('consent').checked;
+        if ($('wizard-next')) $('wizard-next').disabled = !currentCollection || nameMissing || consentMissing || Boolean(client?.pending || capture?.active);
+        if ($('wizard-hint')) $('wizard-hint').textContent = !currentCollection ? 'Create a collection first.' : nameMissing ? 'Enter a name.' : consentMissing ? 'Confirm consent.' : '';
         const busy = client?.pending ? 'Retry the previous save first'
             : capture?.active ? 'Stop the camera first' : '';
         const noCollection = currentCollection ? '' : 'Create or select a collection first';
@@ -115,6 +124,16 @@ export function initApp(options = {}) {
         else next = 'Confirm consent, then select Enroll beside the person.';
         const region = $('next-action');
         if (region && region.textContent !== 'Next: ' + next) region.textContent = 'Next: ' + next;
+        if ($('wizard-person')) $('wizard-person').hidden = screen !== 1;
+        if ($('wizard-recognize')) $('wizard-recognize').hidden = screen !== 3;
+        if ($('step-label')) {
+            $('step-label').hidden = screen === 0;
+            $('step-label').textContent = 'Step ' + screen + ' of 3';
+            $('steps').hidden = screen === 0;
+            for (let n = 1; n <= 3; n++) $('step-' + n).ariaCurrent = n === screen ? 'step' : null;
+        }
+        if ($('first-collection')) $('first-collection').hidden = Boolean(currentCollection);
+        if ($('collect-explanation')) $('collect-explanation').hidden = config?.mode !== 'COLLECT';
     }
 
     function autoId(name, items) {
@@ -133,9 +152,47 @@ export function initApp(options = {}) {
     }
 
     function error(err) {
-        message(err.name === 'NotAllowedError'
-            ? 'Allow camera access in your browser and device settings, then try again.'
-            : err.message || String(err), 'error');
+        const code = err.code || '';
+        const detail = err.message || String(err);
+        let title = 'Something went wrong', explanation = detail, action = 'Try again';
+        errorAction = () => retryOperation?.mode === 'create-person' ? $('wizard-next').click()
+            : retryOperation ? start(retryOperation.mode, retryOperation.person) : client ? refreshCollections() : connect();
+        if (client?.pending) {
+            title = 'We are not sure the last save finished'; explanation = 'Retry the same save to check its result.'; action = 'Retry save';
+            errorAction = () => $('retry').click();
+        } else if (['AUTH_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'TOKEN_SCOPE'].includes(code)) {
+            title = 'This key is not valid any more'; explanation = 'Every demo restart creates a new key. Copy the current one with the command below.';
+            if (capture) stop();
+            client = null; screen = 0; $('connection').hidden = false; $('workspace').hidden = true;
+            errorAction = () => $('token').focus();
+        } else if (err instanceof TypeError || ['AbortError', 'TimeoutError'].includes(err.name) || /fetch|network/i.test(detail)) {
+            title = "Can't reach the demo server"; explanation = 'The terminal running face-inference demo may have stopped. Start it again, then reload this page.';
+            errorAction = () => win.location.reload();
+        } else if (code === 'CONSENT_REQUIRED') {
+            title = 'Consent is required'; explanation = 'Please confirm consent before capturing a face.'; screen = 1; errorAction = () => $('consent').focus();
+        } else if (code === 'REJECTED_DUPLICATE') {
+            title = 'This face is already saved for another person'; explanation = 'Check the saved people in Manage.'; action = 'Manage'; errorAction = () => { $('manage').open = true; };
+        } else if (['PERSON_NOT_FOUND', 'COLLECTION_NOT_FOUND'].includes(code)) {
+            title = 'That person/collection no longer exists'; explanation = 'Refresh the list to see the current people and collections.'; action = 'Refresh'; errorAction = refreshCollections;
+        } else if (['RATE_LIMIT', 'STORAGE_BUSY', 'SERVICE_UNAVAILABLE'].includes(code)) {
+            title = 'The demo is busy, try again in a moment'; explanation = 'Wait a moment and try again.';
+        } else if (['MODEL_MISMATCH', 'INCOMPATIBLE_GALLERY'].includes(code)) {
+            title = 'Saved faces were made with a different model'; explanation = 'Review saved faces in Manage.'; action = 'Manage'; errorAction = () => { $('manage').open = true; };
+        } else if (code === 'CAMERA_DENIED' || err.name === 'NotAllowedError' || /allow camera access|permission denied/i.test(detail)) {
+            title = 'Camera access is blocked'; explanation = 'Open your browser site settings, allow Camera for this page, and check camera access in your device settings.';
+        } else if (code === 'NO_CAMERA' || /no camera|notfounderror|device.*not found|requested device not found/i.test(detail)) {
+            title = 'No camera found'; explanation = 'Connect a camera and check your device settings, then try again.';
+        } else if (code === 'CAMERA_IN_USE' || code === 'CAMERA_STOPPED') {
+            title = 'Camera stopped'; explanation = 'Close other apps using the camera, then try again.';
+        } else if (code === 'CAPTURE_TIMEOUT' || /timed? out|timeout/i.test(detail)) {
+            title = 'We could not get 5 clear photos in time'; explanation = 'Use good light, keep one face in view, and hold still.';
+        }
+        if ($('error-card')) {
+            $('error-card').hidden = false; $('error-card').setAttribute('data-code', code);
+            $('error-title').textContent = title; $('error-detail').textContent = explanation; $('error-action').textContent = action;
+            $('error-action').hidden = Boolean(client?.pending);
+        }
+        message('', 'error');
         $('retry').hidden = !client?.pending;
         guide();
     }
@@ -160,6 +217,7 @@ export function initApp(options = {}) {
         operation = null;
         $('camera-panel').hidden = true;
         $('workspace').hidden = !client;
+        if (screen === 2) screen = 1;
         heldResult = false;
         canSwitch = false;
         guide();
@@ -247,6 +305,16 @@ export function initApp(options = {}) {
             row.append(actions);
             $('people').append(row);
         }
+        if ($('existing-people')) {
+            $('existing-people').replaceChildren();
+            for (const person of people) {
+                const button = doc.createElement('button');
+                button.type = 'button'; button.className = 'secondary';
+                button.textContent = 'Continue as ' + person.name + (person.state === 'NOT_ENROLLED' ? ' · no face yet' : ' · face saved');
+                button.addEventListener('click', () => { selectedPerson = person; $('person-name').value = person.name; guide(); });
+                $('existing-people').append(button);
+            }
+        }
         guide();
     }
 
@@ -280,6 +348,7 @@ export function initApp(options = {}) {
     }
 
     function showResult(result) {
+        if (result.state === 'REJECTED_DUPLICATE') error(Object.assign(Error('Check the saved people in Manage.'), {code: result.state}));
         const recognitionNext = config?.mode === 'COLLECT'
             ? ' Stop the camera or add another person.'
             : ' Select Start recognition' + (result.state === 'PENDING' ? ' to try an unverified suggestion.' : '.');
@@ -295,7 +364,7 @@ export function initApp(options = {}) {
         };
 
         const resultMessage = result.state === 'SUGGESTED'
-            ? 'Possible match: ' + result.person_name + ' (unverified). Move away before the next scan.'
+            ? 'Looks like ' + result.person_name + ' — unverified suggestion, not proof of identity.'
             : result.state === 'MATCHED'
                 ? 'Matched: ' + result.person_name + '. Move away before the next scan.'
                 : (text[result.state] || 'Unexpected result. Stop the camera and select Refresh before trying again.');
@@ -311,7 +380,7 @@ export function initApp(options = {}) {
         if (mode === 'recognize' && config.mode === 'COLLECT') {
             throw Error('Recognition is unavailable in collection mode. Stop the camera or add another person.');
         }
-        if (person && !$('consent').checked) {
+        if (!$('consent').checked) {
             throw Error('Confirm consent for the selected person before capture');
         }
 
@@ -321,6 +390,9 @@ export function initApp(options = {}) {
         const captureSession = crypto.randomUUID();
 
         operation = {mode, collection, person};
+        retryOperation = {mode, person};
+        screen = mode === 'recognize' ? 3 : 2;
+        if ($('error-card')) $('error-card').hidden = true;
         returnFocus = doc.activeElement;
         heldResult = false;
         canSwitch = false;
@@ -328,9 +400,10 @@ export function initApp(options = {}) {
         $('workspace').hidden = true;
         $('camera-panel').hidden = false;
         $('progress').value = 0;
-        $('camera-title').textContent = person
-            ? 'Capture ' + person.name
-            : 'Recognize in ' + $('collection').selectedOptions[0].textContent;
+        $('stop-camera').textContent = mode === 'recognize' ? 'Stop camera' : 'Cancel';
+        if ($('scan-again-camera')) $('scan-again-camera').hidden = mode !== 'recognize';
+        if ($('enroll-another-camera')) $('enroll-another-camera').hidden = mode !== 'recognize';
+        $('camera-title').textContent = person ? 'Enroll your face' : 'Try recognition';
         $('camera-title')?.focus?.();
 
         let held = '';
@@ -344,6 +417,13 @@ export function initApp(options = {}) {
             progress: value => {
                 if (own === generation) {
                     $('progress').value = value;
+                    if ($('progress-text')) $('progress-text').textContent = Math.round(value * config.contract.batch_size) + ' of ' + config.contract.batch_size + ' good photos';
+                }
+            },
+            captureState: state => {
+                if (own === generation && state.retry) {
+                    stop();
+                    error(Error('Start a fresh capture and keep one face in the guide.'));
                 }
             },
             camera: cam => {
@@ -365,6 +445,7 @@ export function initApp(options = {}) {
                     operation = null;
                     $('camera-panel').hidden = true;
                     $('workspace').hidden = !client;
+                    if (screen === 2) screen = 1;
                     heldResult = false;
                     canSwitch = false;
                     guide();
@@ -372,11 +453,11 @@ export function initApp(options = {}) {
                     returnFocus = null;
                 }
             },
-            error: value => {
+            error: (value, code) => {
                 if (own === generation) {
                     stop();
-                    error(Error(value === 'Allow camera access, then retry'
-                        ? 'Allow camera access in your browser and device settings, then try again.' : value));
+                    error(Object.assign(Error(value === 'Allow camera access, then retry'
+                        ? 'Allow camera access in your browser and device settings, then try again.' : value), {code}));
                 }
             },
             batch: async batch => {
@@ -419,16 +500,22 @@ export function initApp(options = {}) {
                     if (own !== generation) return false;
 
                     showResult(result);
+                    retryOperation = null;
 
                     try {
                         await refreshPeople();
-                    } catch {
+                    } catch (failure) {
                         if (own !== generation) return false;
-                        message($('result').textContent + ' Saved status is confirmed; refresh the list when connected.');
+                        error(failure.code || failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
+                            ? failure : Error('Saved status is confirmed; refresh the list when connected.'));
                     }
                     if (own !== generation) return false;
 
                     if (mode !== 'recognize') {
+                        if (mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
+                            screen = 3;
+                            message("Face saved for " + person.name + ". In this demo it is marked 'pending approval', which is fine for testing.", 'success');
+                        }
                         held = $('result').textContent;
                         heldResult = true;
                         guide();
@@ -448,7 +535,7 @@ export function initApp(options = {}) {
                 } catch (failure) {
                     if (own === generation) {
                         error(failure);
-                        $('camera-status').textContent = failure.message;
+                        $('camera-status').textContent = 'Please try again.';
                     }
                     return client.pending ? {pending: true} : false;
                 } finally {
@@ -484,19 +571,15 @@ export function initApp(options = {}) {
         try {
             nextConfig = await next.get('/api/v1/config');
         } catch (failure) {
-            message(['AUTH_REQUIRED', 'TOKEN_SCOPE', 'TOKEN_INVALID', 'TOKEN_EXPIRED'].includes(failure.code)
-                ? 'The token was not accepted. Copy the token from the terminal running this demo and try again.'
-                : failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
-                    ? "Can't reach the local service. Check that it is running, then try Connect again."
-                    : 'Could not connect. Check the service and token, then try again.');
-            $('result').className = 'error';
-            guide();
+            error(failure.code || failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
+                ? failure : Error('Could not connect. Check the service and key, then try again.'));
             return;
         } finally {
             connecting = false;
         }
         client = next;
         config = nextConfig;
+        screen = 1;
 
         $('token').value = '';
         $('connection').hidden = true;
@@ -512,12 +595,41 @@ export function initApp(options = {}) {
         try {
             await refreshCollections();
             message('Connected.', 'success');
-        } catch {
-            message('Connected, but the list could not load. Select Refresh to try again.');
+        } catch (failure) {
+            error(failure.code || failure instanceof TypeError || ['AbortError', 'TimeoutError'].includes(failure.name)
+                ? failure : Error('Could not load the list. Select Refresh to try again.'));
         }
         guide();
     }
     bind('connect', () => connect());
+    bind('copy-command', () => win.navigator.clipboard.writeText(command));
+    bind('error-action', async () => { $('error-card').hidden = true; await errorAction?.(); });
+    bind('manage-link', () => { $('manage').open = true; $('manage').scrollIntoView?.(); });
+    bind('manage-add-collection', async () => { $('collection-name').value = $('manage-collection-name').value; await $('add-collection').click(); });
+    bind('wizard-next', async () => {
+        guard();
+        if (!$('consent').checked || !$('person-name').value.trim()) return;
+        let person = selectedPerson;
+        if (!person) {
+            const collection = currentCollection;
+            const name = $('person-name').value.trim();
+            await refreshPeople();
+            guard();
+            if (collection !== currentCollection) throw Error('Collection changed. Try again.');
+            person = {id: autoId(name, people), name};
+            retryOperation = {mode: 'create-person', person, collection};
+            await client.send(path('people', collection), {...person, metadata: {}});
+            await refreshPeople();
+            guard();
+            if (collection !== currentCollection) throw Error('Collection changed. Try again.');
+        }
+        await start('enroll', person);
+    });
+    bind('scan-again', () => { stop(); return start('recognize'); });
+    bind('scan-again-camera', () => { stop(); return start('recognize'); });
+    bind('stop-recognition', stop);
+    bind('enroll-another', () => { stop(); screen = 1; selectedPerson = null; $('person-name').value = ''; $('consent').checked = false; guide(); });
+    bind('enroll-another-camera', () => $('enroll-another').click());
 
     bind('add-collection', async () => {
         guard();
@@ -573,11 +685,23 @@ export function initApp(options = {}) {
     });
 
     bind('retry', async () => {
+        const previous = retryOperation;
         const result = await client.retry();
         $('retry').hidden = true;
+        if ($('error-card')) $('error-card').hidden = true;
         stop();
-        showResult(result);
         await refreshCollections();
+        if (previous?.mode === 'create-person') {
+            if (currentCollection !== previous.collection) throw Error('Collection changed. Try again.');
+            await start('enroll', previous.person);
+            return;
+        }
+        showResult(result);
+        if (previous?.mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
+            screen = 3;
+            message("Face saved for " + previous.person.name + ". In this demo it is marked 'pending approval', which is fine for testing.", 'success');
+            guide();
+        }
     });
 
     $('collection')?.addEventListener('change', () => {
@@ -585,6 +709,7 @@ export function initApp(options = {}) {
         Promise.resolve().then(() => {
             guard();
             currentCollection = selected;
+            selectedPerson = null;
             return refreshPeople();
         }).catch(failure => {
             $('collection').value = currentCollection;
@@ -593,6 +718,7 @@ export function initApp(options = {}) {
     });
 
     $('consent')?.addEventListener('change', guide);
+    $('person-name')?.addEventListener('input', () => { selectedPerson = null; guide(); });
 
     doc?.addEventListener('visibilitychange', () => {
         capture?.setVisibility(doc.hidden);

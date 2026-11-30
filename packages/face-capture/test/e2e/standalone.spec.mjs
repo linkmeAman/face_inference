@@ -64,44 +64,30 @@ test.describe('standalone demo', () => {
 
   test('handoff connects and scrubs the fragment', async ({ page }) => {
     const leaked = await openWithFragment(page, token);
-    await expect(page.locator('#workspace')).toBeVisible();
+    await expect(page.locator('#wizard-person')).toBeVisible();
+    await expect(page.locator('#wizard-recognize')).toBeHidden();
+    await expect(page.locator('#camera-panel')).toBeHidden();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
-    await expect(page.locator('#step-2[aria-current="step"], #step-3[aria-current="step"]')).toHaveCount(1);
-    await expect(page.locator('#next-action')).toHaveText(/^Next:/);
     expect(leaked).toHaveLength(0);
   });
 
-  test('manual connection', async ({ page }) => {
+  test('manual connection and guided enrollment require consent', async ({ page }) => {
     await page.goto(url);
-    await expect(page.locator('#next-action')).toContainText('Paste the token');
+    await expect(page.getByText('Connect to your demo')).toBeVisible();
     await page.locator('#token').fill(token);
     await page.locator('#connect').click();
-    await expect(page.locator('#workspace')).toBeVisible();
-  });
-
-  test('guided enrollment requires consent and opens the camera', async ({ page }) => {
-    await openWithFragment(page, token);
-    await expect(page.locator('#workspace')).toBeVisible();
-    await expect(page.locator('#collection')).toHaveValue('demo');
+    await expect(page.locator('#wizard-person')).toBeVisible();
+    await expect(page.locator('#wizard-next')).toBeDisabled();
     await page.locator('#person-name').fill('Alice Example');
-    await page.locator('#add-person').click();
-    const row = page.locator('#people tr').filter({ hasText: 'Alice Example' });
-    await expect(row).toBeVisible();
-    await expect(page.locator('#next-action')).toContainText('Confirm consent');
-    const enroll = row.getByRole('button', { name: 'Enroll', exact: true });
-    await expect(enroll).toBeDisabled();
-    await expect(page.locator('#consent-reason')).toHaveText('Tick this box before you enroll or check a face.');
-    await expect(enroll).toHaveAttribute('aria-describedby', 'consent-reason');
-    await expect(row.getByRole('button', { name: 'Check face' })).toHaveCount(0);
-    await expect(row.getByRole('button', { name: 'Delete face' })).toHaveCount(0);
-    await expect(page.locator('#camera-panel')).toBeHidden();
+    await expect(page.locator('#wizard-hint')).toContainText('consent');
     await page.locator('#consent').check();
-    await enroll.click();
+    await page.locator('#wizard-next').click();
     await expect(page.locator('#camera-panel')).toBeVisible();
-    await expect(page.locator('#workspace')).toBeHidden();
+    await expect(page.locator('#wizard-person')).toBeHidden();
     await page.locator('#stop-camera').click();
-    await expect(page.locator('#camera-panel')).toBeHidden();
-    await expect(page.locator('#workspace')).toBeVisible();
+    await expect(page.locator('#wizard-person')).toBeVisible();
+    await page.locator('#manage-link').click();
+    await expect(page.locator('#people')).toContainText('Alice Example');
   });
 
   test('invalid fragment is scrubbed and ignored', async ({ page }) => {
@@ -109,7 +95,21 @@ test.describe('standalone demo', () => {
     await expect(page.locator('#connection')).toBeVisible();
     await expect(page.locator('#workspace')).toBeHidden();
     await expect.poll(() => page.evaluate(() => location.hash)).toBe('');
-    await expect(page.locator('#next-action')).toContainText('Paste the token');
     expect(leaked).toHaveLength(0);
   });
+  test('an unavailable camera shows a useful retry action', async ({ page }) => {
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('Device unavailable', 'NotFoundError'); };
+    });
+    await openWithFragment(page, token);
+    await expect(page.locator('#wizard-person')).toBeVisible();
+    await page.locator('#person-name').fill('Camera Test');
+    await page.locator('#consent').check();
+    await page.locator('#wizard-next').click();
+    await expect(page.locator('#error-card')).toBeVisible();
+    await expect(page.locator('#error-title')).toHaveText('No camera found');
+    await expect(page.locator('#error-card')).toHaveAttribute('data-code', 'NO_CAMERA');
+    await expect(page.locator('#error-action')).toHaveText('Try again');
+  });
+
 });
