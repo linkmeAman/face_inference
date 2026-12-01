@@ -21,7 +21,7 @@ export class AutomaticCapture {
         this.enrollmentState(this.samples.length?'PAUSED_NO_FACE':'WAITING_FOR_FACE');
         this.callbacks.progress?.(this.samples.length/this.config.batch_size);
         this.callbacks.status('Starting camera');
-        this.deadline = setTimeout(()=>{if(this.active && epoch===this.epoch)this.fail(this.engineReady?'Face capture timed out. Please try again.':'Camera or face collection timed out; retry');},this.config.capture_timeout_ms);
+        this.deadline = setTimeout(()=>{if(this.active && epoch===this.epoch)this.fail(this.engineReady?'Face capture timed out. Please try again.':'Camera or face collection timed out; retry','CAPTURE_TIMEOUT');},this.config.capture_timeout_ms);
         try {
             if (!globalThis.isSecureContext) throw Error('Camera requires HTTPS');
             if (!navigator.mediaDevices?.getUserMedia) throw Error('This browser cannot open a camera');
@@ -68,7 +68,7 @@ export class AutomaticCapture {
             if(this.facingSource!=='settings')this.applyFacing(track,settings);
             this.callbacks.camera?.({...this.cameraSelection,canSwitch:this.canSwitch,mirrored:this.mirrored,facing:this.facing,facingSource:this.facingSource});
         } catch(error) {
-            if (epoch===this.epoch && this.active) this.fail(error.name==='NotAllowedError' ? 'Allow camera access, then retry' : error.message);
+            if (epoch===this.epoch && this.active) this.fail(error.name==='NotAllowedError' ? 'Allow camera access, then retry' : error.message, {NotAllowedError:'CAMERA_DENIED',PermissionDeniedError:'CAMERA_DENIED',NotFoundError:'NO_CAMERA',DevicesNotFoundError:'NO_CAMERA',NotReadableError:'CAMERA_IN_USE',TrackStartError:'CAMERA_IN_USE'}[error.name]);
         }
     }
     // Mirror only the displayed video layer (selfie view for the front camera). The
@@ -168,7 +168,7 @@ export class AutomaticCapture {
         if(!this.active || this.paused || this.recovering)return;
         // Never replay or abandon a submitted batch from a camera watchdog.
         if(this.processing){this.deferredRecovery=component;return;}
-        if((this.recoveryAttempts || 0)>=2){this.fail('Camera stopped. Tap Retry to continue.');return;}
+        if((this.recoveryAttempts || 0)>=2){this.fail('Camera stopped. Tap Retry to continue.','CAMERA_STOPPED');return;}
         this.recoveryAttempts=(this.recoveryAttempts || 0)+1;this.recovering=true;
         this.health.consecutive_failures++;this.health.recovery_attempts=this.recoveryAttempts;
         this.reportHealth(component+' recovery');this.callbacks.status('Camera paused. Reconnecting...');
@@ -183,7 +183,7 @@ export class AutomaticCapture {
                 if(component==='worker'){this.monitorFrames(epoch);this.createWorker(epoch);}
                 else if(component==='video'){await this.video.play();if(this.active && epoch===this.epoch){this.health.last_video_frame=performance.now();this.monitorFrames(epoch);this.schedule(0);}}
                 else await this.start(this.mode,this.cameraSelection,true);
-            }catch{if(this.active && epoch===this.epoch)this.fail('Camera stopped. Tap Retry to continue.');}
+            }catch{if(this.active && epoch===this.epoch)this.fail('Camera stopped. Tap Retry to continue.','CAMERA_STOPPED');}
         },1000*this.recoveryAttempts);
     }
     setVisibility(hidden) {
@@ -194,9 +194,9 @@ export class AutomaticCapture {
         // A suspended in-flight worker may never deliver its old reply.
         if(this.busy && !this.processing)this.recover('worker');
         else if(this.stream?.getVideoTracks()[0]?.readyState==='ended' || this.video.srcObject!==this.stream)this.recover('camera');
-        else{const epoch=this.epoch;this.monitorFrames(epoch);Promise.resolve(this.video.play()).then(()=>{if(this.active && epoch===this.epoch && !this.paused){this.callbacks.status(this.mode==='attendance'?'Ready to scan':'Position a face inside the circle.');this.schedule(0);}}).catch(()=>{if(this.active && epoch===this.epoch)this.fail('Camera stopped. Tap Retry to continue.');});}
+        else{const epoch=this.epoch;this.monitorFrames(epoch);Promise.resolve(this.video.play()).then(()=>{if(this.active && epoch===this.epoch && !this.paused){this.callbacks.status(this.mode==='attendance'?'Ready to scan':'Position a face inside the circle.');this.schedule(0);}}).catch(()=>{if(this.active && epoch===this.epoch)this.fail('Camera stopped. Tap Retry to continue.','CAMERA_STOPPED');});}
         const deadlineEpoch=this.epoch;
-        if(this.mode!=='attendance')this.deadline=setTimeout(()=>{if(this.active && deadlineEpoch===this.epoch)this.fail(this.engineReady?'Face capture timed out. Please try again.':'Camera or face collection timed out; retry');},this.config.capture_timeout_ms);
+        if(this.mode!=='attendance')this.deadline=setTimeout(()=>{if(this.active && deadlineEpoch===this.epoch)this.fail(this.engineReady?'Face capture timed out. Please try again.':'Camera or face collection timed out; retry','CAPTURE_TIMEOUT');},this.config.capture_timeout_ms);
         this.reportHealth('foreground');
     }
     detachTracks() {for(const [track,event,listener] of this.trackListeners || [])track.removeEventListener?.(event,listener);this.trackListeners=[];}
@@ -289,6 +289,13 @@ export class AutomaticCapture {
             this.returning ||= [];this.returning.push(vector);this.lastSample=now;
             if(this.returning.length>(policy?.observations || 3))this.returning.shift();
             const decision=continuityDecision(this.samples,this.returning,policy);
+            // No continuity policy: a returning face cannot be proven to be the same person, so
+            // discard the partial samples and start a fresh capture instead of stalling forever.
+            if(decision==='UNAVAILABLE'){
+                this.reset(false);
+                this.callbacks.status('Your face left the circle, so the capture started again. Hold still.');
+                return false;
+            }
             if(decision!=='SAME'){
                 const state=decision==='DIFFERENT'?'DIFFERENT_FACE_DETECTED':decision==='VERIFYING'?'VERIFYING_RETURNING_FACE':'PAUSED_IDENTITY_UNCERTAIN';
                 if(state!==this.captureState && this.continuityStats){if(decision==='DIFFERENT')this.continuityStats.different_faces++;else if(decision==='UNCERTAIN')this.continuityStats.uncertain_returns++;}
@@ -305,7 +312,7 @@ export class AutomaticCapture {
         this.callbacks.progress?.(this.samples.length/this.config.batch_size);
         this.enrollmentState('COLLECTING');this.callbacks.status('Capturing...');
         const epoch=this.epoch;clearTimeout(this.deadline);
-        this.deadline=setTimeout(()=>{if(this.active && epoch===this.epoch)this.fail('Face capture timed out. Please try again.');},this.config.capture_timeout_ms);
+        this.deadline=setTimeout(()=>{if(this.active && epoch===this.epoch)this.fail('Face capture timed out. Please try again.','CAPTURE_TIMEOUT');},this.config.capture_timeout_ms);
         return true;
     }
     reset(clearTrack=true) {
@@ -360,7 +367,7 @@ export class AutomaticCapture {
         if(component)this.recover(component);else{this.callbacks.running?.();this.schedule(0);}
         return true;
     }
-    fail(message) {this.enrollmentState('FAILED');this.stop();this.callbacks.error(message);}
+    fail(message,code) {this.enrollmentState('FAILED');this.stop();this.callbacks.error(message,code);}
     stop() {
         this.active=false;this.epoch++;clearTimeout(this.timer);clearTimeout(this.deadline);clearTimeout(this.healthTimer);clearTimeout(this.recoveryTimer);this.cancelFrame();this.detachTracks();
         this.recovering=false;this.deferredRecovery=null;this.backendPending=false;this.engineReady=false;this.frameFresh=false;this.lastVideoTime=null;

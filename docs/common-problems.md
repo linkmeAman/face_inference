@@ -14,9 +14,9 @@ A quick-reference guide for resolving common errors when installing, running, or
 | Python version is older than 3.10 | Installed Python version lacks required modern runtime features | [Python too old (< 3.10)](#python-too-old) |
 | `pip install .` fails | Missing build tool or outdated pip packaging utility | [pip install fails](#pip-install-fails) |
 | `OSError: [Errno 48] Address already in use` | Another instance or application is already using port 6122 | [Port already in use](#port-already-in-use) |
-| Web browser says "Unable to connect" | The background service is not running or running on a different port | [The page will not load](#page-will-not-load) |
-| `HTTP 401: A valid API token is required` | Wrong or missing token passed in request or web UI input | [Invalid token (HTTP 401)](#invalid-token-or-401) |
-| `Allow camera access, then retry` | Browser camera permission denied or blocked by security policy | [Camera blocked or permission denied](#camera-blocked-or-permission-denied) |
+| Web browser says "Unable to connect" or the page shows `Can't reach the demo server` | The background service is not running or running on a different port | [The page will not load](#page-will-not-load) |
+| Token rejected / page asks for a key / `This key is not valid any more` / `HTTP 401: A valid API token is required` | Wrong or missing token passed in request or web UI input | For the demo, press Enter in its terminal or run `face-inference demo --open` from another terminal. [Invalid token (HTTP 401)](#invalid-token-or-401) |
+| `Camera access is blocked` | Browser camera permission denied or blocked by security policy | [Camera blocked or permission denied](#camera-blocked-or-permission-denied) |
 | Camera preview shows black box | Webcam is in use by another application or hardware stream frozen | [Black camera screen](#black-camera-screen) |
 | Models missing / verification fails | Onnx or WASM model weights were accidentally removed | [Models missing or verify failure](#models-missing-or-run-face-inference-models-fetch) |
 | `HTTP 403: Use an allowed browser origin` or `Use the same-origin face service` | Calling web page origin is not in the server's allowlist | [Origin rejected (HTTP 403)](#origin-rejected-403) |
@@ -181,6 +181,8 @@ This site can’t be reached
 ERR_CONNECTION_REFUSED
 ```
 
+If the page is already open, its error card may instead say `Can't reach the demo server`, with instructions to start the demo again and reload the page.
+
 **Plain-English cause:**  
 The background service is not running, or was started on a different port than the one you entered in your browser's address bar.
 
@@ -196,10 +198,14 @@ The background service is not running, or was started on a different port than t
    ```
 3. Open the exact URL: `http://127.0.0.1:6122` (do not use `https://`).
 
+For `face-inference demo`, start the launcher again if it stopped. Press Enter in the demo terminal to reopen already connected, or run `face-inference demo --open` from another terminal. Startup prints `Lost the page? Press Enter here to open it again, already connected.` and pressing Enter prints `Opened the demo page again.` The printed `Demo: http://127.0.0.1:<port>/` port can differ. See the [quick webcam demo](testing.md#1-quick-webcam-demo).
+
 ---
 
 ### Invalid token (HTTP 401)
 <a id="invalid-token-or-401"></a>
+
+**UI error card:** `This key is not valid any more`.
 
 **Real server response:**
 ```json
@@ -211,12 +217,19 @@ HTTP/1.0 401 Unauthorized
 The token entered in the browser UI or in an API request does not match the token saved in your private `config.json` file.
 
 **Exact fix:**  
+For `face-inference demo`, press Enter in the terminal where the demo is running, or run `face-inference demo --open` from another terminal (from this checkout: `.venv/bin/face-inference demo --open`; PowerShell: `.\.venv\Scripts\face-inference.exe demo --open`). This reopens the page already connected. The Connect screen leads with `Go to the terminal window where the demo is running.` / `Press Enter. This page opens again, already connected.` / `Using another terminal? Run: face-inference demo --open`.
+
+`--open` prints `Opened the running demo at http://127.0.0.1:<port>/ (already connected).` If no demo is running, it prints `No demo is running. Start it with: face-inference demo` and exits with status 1. `--open` cannot be combined with `--reset` or `--port`.
+
+As a fallback for the demo, expand **Paste a key instead** and run `face-inference token --config ~/.face-inference-demo/config.json` using your virtual-environment executable. The fallback's **Copy** button copies this command; add `| pbcopy` on macOS to copy the key to your clipboard. Paste the output into **Private key** and click **Connect**. Every demo start changes the token, so old tabs and tokens stop working; enrolled faces are kept. The key is held only in the tab's memory; after reloading, press Enter in the demo terminal or run `face-inference demo --open` to reconnect. See the [demo reconnect and fallback commands](testing.md#1-quick-webcam-demo), including the Windows commands.
+
+For `serve` or an API request, use the key fallback:
 1. In your terminal, print your real active token:
    ```bash
    .venv/bin/face-inference token
    ```
 2. Copy the full 43-character token string output by that command.
-3. In the web interface, paste it into the **API token** field (placeholder *Private token from your terminal*) and click **Connect**.
+3. On **Connect to your demo**, expand **Paste a key instead**, paste it into **Private key**, and click **Connect**.
 
 ---
 
@@ -225,7 +238,7 @@ The token entered in the browser UI or in an API request does not match the toke
 
 **Real UI error message:**
 ```text
-Allow camera access, then retry
+Camera access is blocked
 ```
 
 **Plain-English cause:**  
@@ -235,7 +248,7 @@ The browser asked for camera permission and it was dismissed or blocked, or syst
 1. Look at the browser address bar: click the camera or padlock icon on the left of the URL.
 2. Change the camera permission setting from "Block" to "Allow".
 3. On macOS: open **System Settings -> Privacy & Security -> Camera**, and ensure your web browser is toggled ON.
-4. Refresh the web page and click **Enroll** again.
+4. Select **Try again** on the error card. If you reload the demo page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. For `serve`, use the **Paste a key instead** fallback. Confirm your name and consent, then select **Next: open camera** again.
 
 ---
 
@@ -366,7 +379,9 @@ export FACE_INFERENCE_RATE_LIMIT=1000
 You closed the terminal or did not record the token generated during startup.
 
 **Exact fix:**  
-Run the token command in your project directory at any time:
+For `face-inference demo`, press Enter in its terminal or run `face-inference demo --open` from another terminal to reopen already connected. As a fallback, expand **Paste a key instead** and use the [demo key recovery commands](testing.md#1-quick-webcam-demo) to read `~/.face-inference-demo/config.json`. The token changes on every demo start.
+
+For `serve` or API access, run the token command in your project directory at any time:
 ```bash
 .venv/bin/face-inference token
 ```

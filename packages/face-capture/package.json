@@ -33,6 +33,8 @@
     "test": "node --test test/*.test.mjs",
     "pretest:e2e": "npm run build",
     "test:e2e": "playwright test test/e2e",
+    "pretest:real-face": "npm run build",
+    "test:real-face": "playwright test test/real-face --workers=1",
     "build": "node scripts/sync.mjs",
     "prepack": "npm run build"
   },

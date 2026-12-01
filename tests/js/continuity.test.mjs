@@ -43,9 +43,11 @@ test('position/time tracking alone cannot verify identity; stale layout pauses a
  for(let i=0;i<3;i++)await h.feed();h.capture.guideKey='current';await h.feed(B,'SUITABLE',{guide_key:'old'});assert.equal(h.progress.at(-1),.6);assert.equal(h.capture.needsVerification,true);
  await h.feed(B,'SUITABLE',{box:{...box,x:400}});assert.equal(h.progress.at(-1),.6);
 }));
-test('unconfigured continuity fails closed after loss; explicit reset frees all partial biometrics',()=>harness(async h=>{
- for(let i=0;i<3;i++)await h.feed();h.capture.config={...h.capture.config,capture_continuity:null};await h.feed(null,'NO_FACE');for(let i=0;i<10;i++)await h.feed();assert.equal(h.progress.at(-1),.6);assert.equal(h.capture.returning.length,3);assert.match(h.status.at(-1),/Retry/);
- h.capture.reset();assert.equal(h.progress.at(-1),0);assert.equal(h.capture.samples.length,0);assert.equal(h.capture.returning.length,0);
+test('unconfigured continuity restarts a fresh capture after loss and never mixes faces',()=>harness(async h=>{
+ for(let i=0;i<3;i++)await h.feed();h.capture.config={...h.capture.config,capture_continuity:null};await h.feed(null,'NO_FACE');
+ await h.feed(B);assert.equal(h.progress.at(-1),0);assert.equal(h.capture.samples.length,0);assert.equal(h.capture.returning.length,0);assert.match(h.status.at(-1),/started again/);
+ for(let i=0;i<5;i++)await h.feed(B);assert.equal(h.batches.length,1);assert.deepEqual(h.batches[0].observations,Array(5).fill(B));
+ assert.ok(!h.status.some(v=>/Tap Retry/.test(v)));
 }));
 test('cancel/new member cannot reuse unfinished observations and async completion cannot revive closed session',()=>harness(async h=>{
  for(let i=0;i<3;i++)await h.feed();await h.feed(B);h.capture.stop();assert.equal(h.capture.samples.length,0);assert.equal(h.capture.returning.length,0);await h.feed();assert.equal(h.batches.length,0);assert.equal(h.capture.samples.length,0);

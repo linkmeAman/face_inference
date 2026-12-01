@@ -17,6 +17,7 @@ class MockElement {
     this.listeners = {};
     this.srcObject = null;
   }
+  setAttribute(name, value) { this[name] = String(value); }
   get value() { return this._value; }
   set value(v) { this._value = String(v ?? ''); }
   get selectedOptions() {
@@ -41,10 +42,12 @@ class MockDocument {
     this.elements = new Map();
     const ids = [
       'token', 'connect', 'connection', 'workspace', 'notice',
-      'collection', 'collection-id', 'collection-name', 'add-collection', 'refresh',
+      'collection', 'collection-id', 'collection-name', 'add-collection', 'collection-create', 'refresh',
       'recognize', 'person-id', 'person-name', 'add-person', 'consent',
       'people', 'empty', 'camera-panel', 'camera-title', 'switch-camera',
-      'stop-camera', 'video', 'overlay', 'progress', 'camera-status', 'result', 'retry'
+      'stop-camera', 'video', 'overlay', 'progress', 'progress-text', 'camera-status', 'result', 'retry',
+      'switch-camera-reason', 'manage', 'manage-link', 'recognize-intro', 'recognition-result',
+      'scan-again', 'stop-recognition', 'step-1', 'step-2', 'step-3'
     ];
     for (const id of ids) {
       const tag = id === 'people' ? 'tbody' : id === 'video' ? 'video' : id === 'overlay' ? 'canvas' : id === 'collection' ? 'select' : id === 'progress' ? 'progress' : 'div';
@@ -54,6 +57,7 @@ class MockDocument {
       }
       this.elements.set(id, el);
     }
+    this.elements.get('consent').parentElement = new MockElement('label');
     const video = this.elements.get('video');
     video.srcObject = {
       getVideoTracks: () => [{
@@ -202,7 +206,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
 
     // Table structure: tbody -> tr -> td[3] (actions) -> button[0] (enroll)
     const row = doc.getElementById('people').children[0];
-    const enrollBtn = row.children[3].children[0];
+    const enrollBtn = row.children[2].children[0];
     await enrollBtn.click();
 
     const capture = FakeAutomaticCapture.lastInstance;
@@ -241,7 +245,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
     doc.getElementById('consent').checked = true;
 
     const row = doc.getElementById('people').children[0];
-    const enrollBtn = row.children[3].children[0];
+    const enrollBtn = row.children[2].children[0];
     await enrollBtn.click();
 
     const capture = FakeAutomaticCapture.lastInstance;
@@ -281,7 +285,7 @@ describe('Real callers alignment: app.mjs and FaceCaptureElement', () => {
       doc.getElementById('consent').checked = true;
 
       const row = doc.getElementById('people').children[0];
-      const enrollBtn = row.children[3].children[0];
+      const enrollBtn = row.children[2].children[0];
       await enrollBtn.click();
 
       const capture = FakeAutomaticCapture.lastInstance;
