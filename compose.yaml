@@ -7,7 +7,7 @@ services:
     restart: unless-stopped
     ports:
       # Bind to loopback interface by default for privacy
-      - "127.0.0.1:6122:6122"
+      - "127.0.0.1:${FACE_INFERENCE_PORT:-6122}:6122"
     volumes:
       - face-data:/data
     environment:

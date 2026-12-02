@@ -93,3 +93,28 @@ jobs:
         if: hashFiles('packages/face-capture/package.json') != ''
         working-directory: packages/face-capture
         run: npm test
+
+  e2e:
+    name: browser e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv venv .venv
+      - run: uv pip install --python .venv -e .
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e --prefix packages/face-capture
+
+  docker:
+    name: docker compose smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: tools/docker_smoke.sh

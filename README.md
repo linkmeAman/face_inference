@@ -29,10 +29,14 @@ pip install .
 ```
 *(Windows PowerShell: `.venv\Scripts\Activate.ps1`)*
 
-### Path 2: Docker Compose *(not yet verified on a live daemon)*
+### Path 2: Docker Compose
 ```bash
-docker compose up -d
+git clone https://github.com/linkmeAman/face_inference.git
+cd face_inference
+docker compose up -d --wait
+docker compose exec face face-inference token   # paste this key at http://127.0.0.1:6122
 ```
+Back up and restore with the built-in commands described in [docs/docker.md](docs/docker.md#backing-up).
 
 ### Path 3: From Source for Development
 ```bash
@@ -60,16 +64,25 @@ Open **http://127.0.0.1:6122** in your browser, enter the API token from `face-i
 
 ## Embed in Your Own Page
 
-Mint short-lived session tokens from your backend using the admin token so private credentials remain secret:
+Keep the admin token on your backend. The browser only ever gets a short-lived session token scoped to one collection and one action.
 
-```bash
-curl -X POST http://127.0.0.1:6122/api/v1/session-tokens \
-  -H "Authorization: Bearer ADMIN_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"collection_id":"default","scope":"recognize","ttl":300}'
-```
-
-Embed the `<face-capture>` Web Component using the session token. Before publish, run `cd packages/face-capture && npm run build` and load `src="packages/face-capture/dist/face-capture.js"` (once published, use `node_modules/face-capture/dist/face-capture.js`):
+1. **Create the collection once** (admin token):
+   ```bash
+   curl -X POST http://127.0.0.1:6122/api/v1/collections \
+     -H "Authorization: Bearer ADMIN_TOKEN" -H "Content-Type: application/json" \
+     -d '{"id":"default","name":"Default","idempotency_key":"create-default-collection"}'
+   ```
+2. **Allow your page's origin** if it is not served by face-inference itself (exact HTTPS origins, or HTTP for `localhost`):
+   ```bash
+   FACE_INFERENCE_ALLOWED_ORIGINS="https://app.example.com" face-inference serve
+   ```
+3. **Mint a session token per visitor on your backend** (`scope` is `recognize` or `enroll`; add `person_id` to restrict enrollment to one person):
+   ```python
+   from face_inference.client import FaceClient
+   token = FaceClient("http://127.0.0.1:6122", token="ADMIN_TOKEN").create_session_token("default", "recognize", ttl=300)["token"]
+   ```
+   or `curl -X POST http://127.0.0.1:6122/api/v1/session-tokens -H "Authorization: Bearer ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"collection_id":"default","scope":"recognize","ttl":300}'`.
+4. **Embed the `<face-capture>` Web Component** with that token. Before publish, run `cd packages/face-capture && npm run build` and load `src="packages/face-capture/dist/face-capture.js"` (once published, use `node_modules/face-capture/dist/face-capture.js`):
 
 ```html
 <script type="module" src="packages/face-capture/dist/face-capture.js"></script>
@@ -83,7 +96,7 @@ Embed the `<face-capture>` Web Component using the session token. Before publish
 </face-capture>
 ```
 
-For local experiments only you can paste the admin token.
+A complete runnable page is in [examples/web](examples/web/README.md). For local experiments only you can paste the admin token.
 
 ## Use from Python
 

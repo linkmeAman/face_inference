@@ -310,7 +310,26 @@ def test_serve_uses_overrides_and_warns(config_file, monkeypatch, capsys, host):
     server.serve_forever.assert_called_once_with()
     server.server_close.assert_called_once_with()
     expected = '' if host in ('127.0.0.1', '::1', 'localhost') else WARNING + '\n'
-    assert capsys.readouterr().err == expected
+    output = capsys.readouterr()
+    assert output.err == expected
+    shown = {'0.0.0.0': '127.0.0.1', '::': '127.0.0.1', '::1': '[::1]'}.get(host, host)
+    assert f'Face service: http://{shown}:9000\n' in output.out
+    assert f'face-inference token --config {config_file}\n' in output.out
+
+
+def test_serve_token_hint_inside_docker(config_file, monkeypatch, capsys):
+    monkeypatch.setattr(sys, 'argv', ['face-inference', 'serve'])
+    monkeypatch.setenv('FACE_INFERENCE_HOME', str(config_file.parent))
+    monkeypatch.setattr('face_inference.config.verify_assets', Mock(return_value={}))
+    monkeypatch.setattr('face_inference.storage.SQLiteRepository', Mock())
+    monkeypatch.setattr('face_inference.service.FaceService', Mock())
+    server = Mock(return_value=Mock(server_port=1))
+    monkeypatch.setattr('face_inference.server.FaceHTTPServer', server)
+    real_exists = os.path.exists
+    monkeypatch.setattr(os.path, 'exists', lambda p: p == '/.dockerenv' or real_exists(p))
+    assert cli.main() == 0
+    out = capsys.readouterr().out
+    assert 'Get the private API token with: docker exec <container> face-inference token\n' in out
 
 
 def test_concurrent_session_secret_migration(config_file):

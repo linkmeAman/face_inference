@@ -71,8 +71,9 @@ def issue(secret: bytes, collection: str, scope: str, ttl: int = 300,
     return token
 
 
-def verify(secret: bytes, token: str, *, collection: str, scope: str,
+def verify(secret: bytes, token: str, *, collection: str | None, scope: str | None,
            now: float | None = None) -> Claims:
+    """Verify a token; pass None for collection or scope only where any value is allowed."""
     _secret(secret)
     if not isinstance(token, str):
         raise TokenError("malformed")
@@ -109,8 +110,8 @@ def verify(secret: bytes, token: str, *, collection: str, scope: str,
         raise TokenError("malformed")
     if payload["exp"] <= current:
         raise TokenError("expired")
-    if payload["c"] != collection:
+    if collection is not None and payload["c"] != collection:
         raise TokenError("collection")
-    if payload["s"] != scope:
+    if scope is not None and payload["s"] != scope:
         raise TokenError("scope")
     return Claims(payload["c"], payload["s"], payload.get("sub"), payload["iat"], payload["exp"])

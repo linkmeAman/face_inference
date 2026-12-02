@@ -512,9 +512,15 @@ def test_session_token_scoping_and_privilege_boundaries(live_server: LiveServerC
     model_info = contract()
     unit_vec = [1.0] + [0.0] * (model_info["dimension"] - 1)
 
-    # 1. Session token cannot access admin routes (GET /api/v1/config) -> 403 TOKEN_SCOPE
+    # 1. Session token may read the public browser contract (<face-capture> needs it),
+    #    but not admin routes such as listing collections -> 403 TOKEN_SCOPE
     status, body = live_server.request(
         "/api/v1/config", method="GET", token=recognize_token
+    )
+    assert status == 200
+    assert "api_token" not in json.dumps(body)
+    status, body = live_server.request(
+        "/api/v1/collections", method="GET", token=recognize_token
     )
     assert status == 403
     assert body.get("code") == "TOKEN_SCOPE"

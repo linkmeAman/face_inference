@@ -19,6 +19,12 @@ class HealthResponse(TypedDict, total=False):
     status: str
     api_version: str
     storage: str
+    launcher: str
+
+
+class SessionToken(TypedDict, total=False):
+    token: str
+    expires_at: int
 
 
 class ModelContract(TypedDict, total=False):
@@ -370,6 +376,24 @@ class FaceClient:
         return self.get("/api/v1/config")
 
     config = get_config
+
+    def create_session_token(
+        self,
+        collection_id: str,
+        scope: str,
+        *,
+        ttl: int = 300,
+        person_id: str | None = None,
+    ) -> SessionToken:
+        """Mint a short-lived browser token (POST /api/v1/session-tokens).
+
+        scope is "enroll" or "recognize".
+        """
+        payload: dict[str, Any] = {"collection_id": collection_id, "scope": scope, "ttl": ttl}
+        if person_id is not None:
+            payload["person_id"] = person_id
+        # Not send(): this endpoint takes no idempotency key, and re-minting on retry is harmless.
+        return self._perform({"path": "/api/v1/session-tokens", "method": "POST", "body": payload})
 
     def list_collections(self) -> list[Collection]:
         """List all collections (GET /api/v1/collections)."""

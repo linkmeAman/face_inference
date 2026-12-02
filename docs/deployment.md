@@ -207,9 +207,9 @@ Rules for `allowed_origins` (see `docs/guide.md`):
 |---|---|
 | `FACE_INFERENCE_HOME` | Override the data directory described above. Holds `config.json` and `faces.sqlite3`. |
 | `FACE_STANDALONE_CONFIG` | Absolute path to `config.json` override. |
-| `FACE_INFERENCE_HOST` *(available after G2)* | Override listen host (e.g. `127.0.0.1`). |
-| `FACE_INFERENCE_PORT` *(available after G2)* | Override listen port (e.g. `6122`). |
-| `FACE_INFERENCE_ALLOWED_ORIGINS` *(available after G2)* | Comma-delimited list of exact HTTPS origins. |
+| `FACE_INFERENCE_HOST` | Override listen host (e.g. `127.0.0.1`). |
+| `FACE_INFERENCE_PORT` | Override listen port (e.g. `6122`). |
+| `FACE_INFERENCE_ALLOWED_ORIGINS` | Comma-delimited list of exact HTTPS origins. |
 
 ---
 
@@ -231,8 +231,8 @@ BACKUP_DIR="/backup/face-inference-$(date +%Y%m%d%H%M%S)"
 mkdir -p "$BACKUP_DIR"
 chmod 0700 "$BACKUP_DIR"
 
-# 1. Atomic SQLite online backup
-sqlite3 /var/lib/face-inference/faces.sqlite3 ".backup '$BACKUP_DIR/faces.sqlite3'"
+# 1. Consistent online backup with integrity and key checks (see docs/backup.md)
+/opt/face-inference/.venv/bin/face-inference backup --config /var/lib/face-inference/config.json --output "$BACKUP_DIR/faces.sqlite3"
 
 # 2. Copy matching configuration and encryption key
 cp -p /var/lib/face-inference/config.json "$BACKUP_DIR/config.json"

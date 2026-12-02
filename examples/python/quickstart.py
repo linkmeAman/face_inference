@@ -9,10 +9,12 @@ Demonstrates:
   5. Deleting face data for a person (DELETE /api/v1/collections/{id}/people/{id}/face)
 
 Prerequisites:
-  Start the face_inference server:
-    PYTHONPATH=src FACE_INFERENCE_HOME=$(mktemp -d) python3 -m face_inference
+  Start the face_inference server (keep this terminal open):
+    export FACE_INFERENCE_HOME=$(mktemp -d); echo "$FACE_INFERENCE_HOME"
+    PYTHONPATH=src python3 -m face_inference
 
-  Obtain the API token:
+  In a second terminal, use the SAME FACE_INFERENCE_HOME and obtain the API token:
+    export FACE_INFERENCE_HOME=<the directory printed by echo above>
     PYTHONPATH=src python3 -m face_inference token
 
   Run this example:
@@ -40,7 +42,8 @@ def main() -> int:
     if not token:
         print(
             "Error: FACE_TOKEN environment variable is required.\n"
-            "Run 'python -m face_inference token' to obtain an API token,\n"
+            "Run 'python -m face_inference token' with the server's FACE_INFERENCE_HOME\n"
+            "to obtain an API token,\n"
             "then run:\n"
             f"  FACE_URL={base_url} FACE_TOKEN=<token> python3 {sys.argv[0]}",
             file=sys.stderr,

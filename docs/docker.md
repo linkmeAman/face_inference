@@ -19,7 +19,7 @@ The `face-inference` container image is built using a multi-stage `python:3.12-s
 
 ## 2. Building the Image
 
-Build the container image using Docker:
+Each tagged release publishes a prebuilt multi-arch (`amd64`, `arm64`) image: `docker pull ghcr.io/linkmeaman/face-inference:X.Y.Z` (or `:latest`), then use that name in place of `face-inference:latest` below. Until the first release is tagged, build it yourself:
 
 ```bash
 docker build -t face-inference:latest .
@@ -66,15 +66,24 @@ docker run --rm -v face-data:/data face-inference:latest token
 A pre-configured `compose.yaml` is provided for running `face-inference`:
 
 ```bash
-# Start service in background
-docker compose up -d
+# Start service in background and wait until it is healthy
+docker compose up -d --wait
+
+# Print the private API token to paste into http://127.0.0.1:6122
+docker compose exec face face-inference token
 
 # View service logs
 docker compose logs -f face
 
-# Stop service
+# Stop service (keeps your data volume; never add -v unless you mean to delete all faces)
 docker compose down
 ```
+
+Run any other command the same way, for example `docker compose exec face face-inference check`. Compose names the volume `<project>_face-data` (for example `face_inference_face-data`), so the `face-data` volume used by the plain `docker run` commands above is a different, separate volume.
+
+To publish on another host port, set `FACE_INFERENCE_PORT` before starting: `FACE_INFERENCE_PORT=8080 docker compose up -d`.
+
+`tools/docker_smoke.sh` runs this whole guide (start, token, backup, restore onto a wiped volume) against a live Docker daemon; CI runs it on every change.
 
 ### Network and Host Binding
 
@@ -185,24 +194,32 @@ All persistent runtime data is stored in the volume mounted at `/data` (`ENV FAC
 > If `/data/config.json` is lost, deleted, or replaced, **all existing enrolled face templates become permanently undecryptable and irrecoverable**.
 > Always backup `/data/config.json` together with `/data/faces.sqlite3`. Never delete the persistent volume when upgrading containers.
 
-### Backing Up Data Volume
+### Backing Up
 
-To perform a backup of the volume data:
-
-```bash
-docker run --rm \
-  -v face-data:/data:ro \
-  -v "$(pwd)":/backup \
-  alpine tar czf /backup/face-data-backup-$(date +%Y%m%d).tar.gz -C /data .
-```
-
-### Restoring Data Volume
-
-To restore data from an existing backup archive into `face-data`:
+Use the built-in `backup` command. It uses SQLite's online backup API, so it is consistent while the server runs, and it verifies integrity and the encryption-key binding (see [backup.md](backup.md)). Do not `tar` the live volume: a copy taken mid-write can be inconsistent.
 
 ```bash
-docker run --rm \
-  -v face-data:/data \
-  -v "$(pwd)":/backup \
-  alpine sh -c "tar xzf /backup/face-data-backup-*.tar.gz -C /data && chown -R 10001:10001 /data"
+docker compose exec face face-inference backup --output /data/backup.sqlite3
+docker compose cp face:/data/backup.sqlite3 ./faces-backup.sqlite3
+docker compose cp face:/data/config.json ./config.json
+docker compose exec face rm /data/backup.sqlite3
 ```
+
+Store `faces-backup.sqlite3` and `config.json` in **separate** secure places: the snapshot is useless without the key in `config.json`, and the pair together exposes the faces.
+
+### Restoring
+
+Restore with the server stopped. The commands move the current database and configuration to `/data/old/` (nothing is deleted), copy in the saved `config.json`, then restore, verify, and purge expired records. This also works on a brand-new machine or a wiped volume.
+
+```bash
+docker compose stop face
+docker compose run --rm -T face sh -c 'umask 077; mkdir -p /data/old; for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" /data/old/; done; cat > /data/config.json' < config.json
+docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < faces-backup.sqlite3
+docker compose run --rm -T face restore --input /data/restore.sqlite3
+docker compose run --rm -T face check
+docker compose run --rm -T face purge
+docker compose run --rm -T face rm /data/restore.sqlite3
+docker compose up -d --wait
+```
+
+`restore` refuses to overwrite an existing database and refuses a snapshot that does not match the key in `config.json`. Once the restored service works, delete `/data/old/` (`docker compose exec face rm -r /data/old`).

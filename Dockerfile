@@ -47,7 +47,7 @@ RUN printf '%s\n' \
     '  exec face-inference serve' \
     'fi' \
     'case "$1" in' \
-    '  init|check|token|purge|export|models)' \
+    '  init|check|token|purge|export|models|backup|restore|rotate-key)' \
     '    exec face-inference "$@"' \
     '    ;;' \
     '  serve)' \
@@ -69,8 +69,8 @@ WORKDIR /data
 VOLUME /data
 EXPOSE 6122
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:6122/health', timeout=4)"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --start-interval=2s --retries=3 \
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/health' % os.environ.get('FACE_INFERENCE_PORT', '6122'), timeout=4)"
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["serve"]

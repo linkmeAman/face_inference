@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import shlex
 import sqlite3
 import sys
 from pathlib import Path
@@ -144,8 +145,13 @@ def main():
     if config['host'] not in ('127.0.0.1', '::1', 'localhost'):
         print('listening on a non-loopback address: put TLS in front (camera needs HTTPS)', file=sys.stderr)
     server = FaceHTTPServer((config['host'], config['port']), service)
-    print('Face service: http://' + config['host'] + ':' + str(server.server_port), flush=True)
-    print('Use python -m face_inference token in your terminal to get the private API token.', flush=True)
+    # A wildcard bind address is not a secure context, so browsers refuse the camera there.
+    host = '127.0.0.1' if config['host'] in ('0.0.0.0', '::') else config['host']
+    print(f"Face service: http://{f'[{host}]' if ':' in host else host}:{server.server_port}", flush=True)
+    hint = 'face-inference token' + (' --config ' + shlex.quote(args.config) if args.config else '')
+    if os.path.exists('/.dockerenv'):
+        hint = 'docker exec <container> ' + hint
+    print(f'Get the private API token with: {hint}', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

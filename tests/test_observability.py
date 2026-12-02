@@ -27,7 +27,7 @@ def test_redacted_structured_logs_and_concurrent_request_ids(service, caplog, mo
     secrets = ['query-secret', 'header-secret', 'body-secret', 'exception-secret',
                'collection-secret', 'person-secret', token]
     server = SimpleNamespace(service=service, rate_limiter=RateLimiter(limit=100, window=60),
-                             server_port=6122, assets={})
+                             server_port=6122, assets={}, launcher='serve')
 
     def fail():
         raise RuntimeError('exception-secret')

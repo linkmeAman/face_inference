@@ -76,7 +76,7 @@ Clone the repository to your computer and navigate into the project directory:
 > [!NOTE]
 > **After the first release:** Once the package is officially published to PyPI, you will be able to install it using `pip install face-inference` or run it instantly with `uvx face-inference`. Until that release is published, installing from your local git clone is the primary path.
 > 
-> **Docker Alternative:** If you prefer running through [Docker](glossary.md#docker-image-and-container), run `docker compose up -d`. Labelled honestly: *Not yet verified on a live Docker by the maintainers*. See [docs/docker.md](docker.md).
+> **Docker Alternative:** If you prefer running through [Docker](glossary.md#docker-image-and-container), run `docker compose up -d --wait`, then `docker compose exec face face-inference token` for the key. See [docs/docker.md](docker.md).
 
 Create an isolated [virtual environment](glossary.md#virtual-environment-venv) (`.venv`) and install the package:
 
@@ -170,7 +170,7 @@ The connection screen leads with `Go to the terminal window where the demo is ru
 - **You should see:** Terminal output:
   ```text
   Face service: http://127.0.0.1:6122
-  Use python -m face_inference token in your terminal to get the private API token.
+  Get the private API token with: face-inference token
   ```
   The page shows **Face demo**, **Step 1 of 3**, and the three steps **Your name**, **Enroll**, **Recognize**. The first screen is **Who is enrolling?**
 - **If you do not see that:** see [docs/common-problems.md#invalid-token-or-401](common-problems.md#invalid-token-or-401) or [docs/common-problems.md#page-will-not-load](common-problems.md#page-will-not-load).
