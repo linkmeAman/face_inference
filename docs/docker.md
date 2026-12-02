@@ -177,6 +177,8 @@ face.example.com {
 }
 ```
 
+If you set FACE_INFERENCE_PORT, use that port here instead of 6122.
+
 ---
 
 ## 7. Data Volume & Critical Key-Loss Warning
@@ -198,23 +200,25 @@ All persistent runtime data is stored in the volume mounted at `/data` (`ENV FAC
 
 Use the built-in `backup` command. It uses SQLite's online backup API, so it is consistent while the server runs, and it verifies integrity and the encryption-key binding (see [backup.md](backup.md)). Do not `tar` the live volume: a copy taken mid-write can be inconsistent.
 
+Do not run `rotate-key` while taking a backup; rotation is offline only (see [key-rotation.md](key-rotation.md)), and a snapshot is readable only with the `config.json` copied in the same backup.
+
 ```bash
 docker compose exec face face-inference backup --output /data/backup.sqlite3
-docker compose cp face:/data/backup.sqlite3 ./faces-backup.sqlite3
-docker compose cp face:/data/config.json ./config.json
+docker compose cp face:/data/backup.sqlite3 /secure/backups/faces-$(date +%Y%m%d).sqlite3
+docker compose cp face:/data/config.json /secure/keys/face-config-$(date +%Y%m%d).json
 docker compose exec face rm /data/backup.sqlite3
 ```
 
-Store `faces-backup.sqlite3` and `config.json` in **separate** secure places: the snapshot is useless without the key in `config.json`, and the pair together exposes the faces.
+The two locations must be different secure disks, hosts, or vaults: the snapshot is useless without the key in `config.json`, and the pair together exposes the faces.
 
 ### Restoring
 
-Restore with the server stopped. The commands move the current database and configuration to a new `/data/old-<timestamp>/` directory (nothing is deleted or overwritten, even if you repeat the steps), copy in the saved `config.json`, then restore, verify, and purge expired records. This also works on a brand-new machine or a wiped volume.
+Restore with the server stopped, replacing `YYYYMMDD` with the date of the matching backup files. The commands move the current database and configuration to a new `/data/old-<timestamp>/` directory (nothing is deleted or overwritten, even if you repeat the steps), copy in the saved `config.json`, then restore, verify, and purge expired records. This also works on a brand-new machine or a wiped volume.
 
 ```bash
 docker compose stop face
-docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < config.json
-docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < faces-backup.sqlite3
+docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < /secure/keys/face-config-YYYYMMDD.json
+docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < /secure/backups/faces-YYYYMMDD.sqlite3
 docker compose run --rm -T face restore --input /data/restore.sqlite3
 docker compose run --rm -T face check
 docker compose run --rm -T face purge
