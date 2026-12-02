@@ -14,8 +14,8 @@ A quick-reference guide for resolving common errors when installing, running, or
 | Python version is older than 3.10 | Installed Python version lacks required modern runtime features | [Python too old (< 3.10)](#python-too-old) |
 | `pip install .` fails | Missing build tool or outdated pip packaging utility | [pip install fails](#pip-install-fails) |
 | `OSError: [Errno 48] Address already in use` | Another instance or application is already using port 6122 | [Port already in use](#port-already-in-use) |
-| Web browser says "Unable to connect" or the page shows `Can't reach the demo server` | The background service is not running or running on a different port | [The page will not load](#page-will-not-load) |
-| Token rejected / page asks for a key / `This key is not valid any more` / `HTTP 401: A valid API token is required` | Wrong or missing token passed in request or web UI input | For the demo, press Enter in its terminal or run `face-inference demo --open` from another terminal. [Invalid token (HTTP 401)](#invalid-token-or-401) |
+| Web browser says "Unable to connect" or the page shows `Can't reach the demo server` / `Can't reach the face server` | The background service is not running or running on a different port | [The page will not load](#page-will-not-load) |
+| Token rejected / page asks for a key / `This key is not valid any more` / `That key was not accepted` / `HTTP 401: A valid API token is required` | Wrong or missing token passed in request or web UI input | For the demo, press Enter in its terminal or run `face-inference demo --open` from another terminal. [Invalid token (HTTP 401)](#invalid-token-or-401) |
 | `Camera access is blocked` | Browser camera permission denied or blocked by security policy | [Camera blocked or permission denied](#camera-blocked-or-permission-denied) |
 | Camera preview shows black box | Webcam is in use by another application or hardware stream frozen | [Black camera screen](#black-camera-screen) |
 | Models missing / verification fails | Onnx or WASM model weights were accidentally removed | [Models missing or verify failure](#models-missing-or-run-face-inference-models-fetch) |
@@ -181,7 +181,7 @@ This site can’t be reached
 ERR_CONNECTION_REFUSED
 ```
 
-If the page is already open, its error card may instead say `Can't reach the demo server`, with instructions to start the demo again and reload the page.
+If the page is already open, its error card may instead say `Can't reach the demo server` (demo) or `Can't reach the face server` (`serve`), with instructions to start it again and reload the page.
 
 **Plain-English cause:**  
 The background service is not running, or was started on a different port than the one you entered in your browser's address bar.
@@ -205,7 +205,7 @@ For `face-inference demo`, start the launcher again if it stopped. Press Enter i
 ### Invalid token (HTTP 401)
 <a id="invalid-token-or-401"></a>
 
-**UI error card:** `This key is not valid any more`.
+**UI error card:** `This key is not valid any more` (demo) or `That key was not accepted` (`serve`).
 
 **Real server response:**
 ```json
@@ -229,7 +229,7 @@ For `serve` or an API request, use the key fallback:
    .venv/bin/face-inference token
    ```
 2. Copy the full 43-character token string output by that command.
-3. On **Connect to your demo**, expand **Paste a key instead**, paste it into **Private key**, and click **Connect**.
+3. On **Connect to the face server**, paste it into **Private key**, and click **Connect**. (On the demo's **Connect to your demo** screen, expand **Paste a key instead** first.)
 
 ---
 
@@ -248,7 +248,7 @@ The browser asked for camera permission and it was dismissed or blocked, or syst
 1. Look at the browser address bar: click the camera or padlock icon on the left of the URL.
 2. Change the camera permission setting from "Block" to "Allow".
 3. On macOS: open **System Settings -> Privacy & Security -> Camera**, and ensure your web browser is toggled ON.
-4. Select **Try again** on the error card. If you reload the demo page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. For `serve`, use the **Paste a key instead** fallback. Confirm your name and consent, then select **Next: open camera** again.
+4. Select **Try again** on the error card. If you reload the demo page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. For `serve`, paste the key again. Confirm your name and consent, then select **Next: open camera** again.
 
 ---
 

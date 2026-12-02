@@ -408,7 +408,7 @@ describe('Face workspace app.mjs', () => {
 
     // Exercise batch callback for enrollment
     const client = FakeFaceClient.lastInstance;
-    client.sendResponse = { state: 'ACTIVE' };
+    client.sendResponse = { state: 'PENDING' };
     const batchResult = await capture.callbacks.batch({
       observations: [{ box: [10, 20, 30, 40] }],
       template: [0.1, 0.2, 0.3],
@@ -571,7 +571,7 @@ describe('Face workspace app.mjs', () => {
     client.retryResponse = { state: 'ACTIVE', person_name: 'Alice' };
     await doc.getElementById('retry').click();
     assert.equal(doc.getElementById('retry').hidden, true);
-    assert.equal(doc.getElementById('result').textContent, "Face saved for Alice. In this demo it is marked 'pending approval', which is fine for testing.");
+    assert.equal(doc.getElementById('result').textContent, 'Face saved for Alice.');
     assert.equal(client.pending, null);
   });
 

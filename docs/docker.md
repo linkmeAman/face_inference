@@ -81,7 +81,7 @@ docker compose down
 
 Run any other command the same way, for example `docker compose exec face face-inference check`. Compose names the volume `<project>_face-data` (for example `face_inference_face-data`), so the `face-data` volume used by the plain `docker run` commands above is a different, separate volume.
 
-To publish on another host port, set `FACE_INFERENCE_PORT` before starting: `FACE_INFERENCE_PORT=8080 docker compose up -d`.
+To use another port, set `FACE_INFERENCE_PORT` before starting: `FACE_INFERENCE_PORT=8080 docker compose up -d`. The server listens on the same port inside the container, because it only trusts browser origins on its own port.
 
 `tools/docker_smoke.sh` runs this whole guide (start, token, backup, restore onto a wiped volume) against a live Docker daemon; CI runs it on every change.
 
@@ -209,11 +209,11 @@ Store `faces-backup.sqlite3` and `config.json` in **separate** secure places: th
 
 ### Restoring
 
-Restore with the server stopped. The commands move the current database and configuration to `/data/old/` (nothing is deleted), copy in the saved `config.json`, then restore, verify, and purge expired records. This also works on a brand-new machine or a wiped volume.
+Restore with the server stopped. The commands move the current database and configuration to a new `/data/old-<timestamp>/` directory (nothing is deleted or overwritten, even if you repeat the steps), copy in the saved `config.json`, then restore, verify, and purge expired records. This also works on a brand-new machine or a wiped volume.
 
 ```bash
 docker compose stop face
-docker compose run --rm -T face sh -c 'umask 077; mkdir -p /data/old; for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" /data/old/; done; cat > /data/config.json' < config.json
+docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < config.json
 docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < faces-backup.sqlite3
 docker compose run --rm -T face restore --input /data/restore.sqlite3
 docker compose run --rm -T face check
@@ -222,4 +222,4 @@ docker compose run --rm -T face rm /data/restore.sqlite3
 docker compose up -d --wait
 ```
 
-`restore` refuses to overwrite an existing database and refuses a snapshot that does not match the key in `config.json`. Once the restored service works, delete `/data/old/` (`docker compose exec face rm -r /data/old`).
+`restore` refuses to overwrite an existing database and refuses a snapshot that does not match the key in `config.json`. Once the restored service works, delete the `/data/old-<timestamp>/` directory (`docker compose exec face sh -c 'rm -r /data/old-*'`).

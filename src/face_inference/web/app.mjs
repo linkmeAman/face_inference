@@ -539,7 +539,7 @@ export function initApp(options = {}) {
                     if (mode !== 'recognize') {
                         if (mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
                             screen = 3;
-                            message("Face saved for " + person.name + ". " + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing.", 'success');
+                            message("Face saved for " + person.name + "." + (result.state !== 'PENDING' ? '' : ' ' + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing."), 'success');
                         }
                         held = $('result').textContent;
                         heldResult = true;
@@ -714,7 +714,7 @@ export function initApp(options = {}) {
         showResult(result);
         if (previous?.mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
             screen = 3;
-            message("Face saved for " + previous.person.name + ". " + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing.", 'success');
+            message("Face saved for " + previous.person.name + "." + (result.state !== 'PENDING' ? '' : ' ' + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing."), 'success');
             guide();
         }
     });
@@ -766,7 +766,7 @@ export function initApp(options = {}) {
         $('copy-command').previousElementSibling.textContent = command;
         $('copy-command').nextElementSibling.textContent = 'Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.';
         $('consent').nextSibling.textContent = 'I agree that my face may be captured and stored, encrypted, on this face server.';
-        doc.querySelector('footer').firstChild.textContent = 'Evaluation mode: results are unverified suggestions. No liveness check. ';
+        doc.querySelector('footer').firstChild.textContent = 'No liveness check: do not use results for unattended security decisions. ';
         guide();
     }
     win?.fetch?.('/health').then(response => response.json()).then(body => {

@@ -5,7 +5,8 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-export COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-fi-smoke}"
+# Never inherit COMPOSE_PROJECT_NAME: cleanup runs `down -v`, which would delete that project's data.
+export COMPOSE_PROJECT_NAME="fi-smoke-$$"
 export FACE_INFERENCE_PORT="${FACE_INFERENCE_PORT:-16123}"
 URL="http://127.0.0.1:$FACE_INFERENCE_PORT"
 WORK=$(mktemp -d)
@@ -33,6 +34,8 @@ step 'Token and data'
 TOKEN=$(docker compose exec -T face face-inference token)
 api -X POST "$URL/api/v1/collections" -d '{"id":"smoke","name":"Smoke","idempotency_key":"smoke-collection"}' >/dev/null
 api -X POST "$URL/api/v1/collections/smoke/people" -d '{"id":"alice","name":"Alice","idempotency_key":"smoke-person"}' >/dev/null
+# A browser on the published port sends its own Origin; the server must accept it.
+api -H "Origin: $URL" -X POST "$URL/api/v1/collections/smoke/people" -d '{"id":"bob","name":"Bob","idempotency_key":"smoke-person-browser"}' >/dev/null
 
 step 'Backup while running (docs/docker.md)'
 docker compose exec -T face face-inference backup --output /data/backup.sqlite3
@@ -47,7 +50,7 @@ wait_healthy
 
 step 'Restore (docs/docker.md)'
 docker compose stop face
-docker compose run --rm -T face sh -c 'umask 077; mkdir -p /data/old; for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" /data/old/; done; cat > /data/config.json' < "$WORK/config.json"
+docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < "$WORK/config.json"
 docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < "$WORK/faces-backup.sqlite3"
 docker compose run --rm -T face restore --input /data/restore.sqlite3
 docker compose run --rm -T face check >/dev/null

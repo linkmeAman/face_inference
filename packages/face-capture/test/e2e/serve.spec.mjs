@@ -12,9 +12,11 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const venvPython = path.join(repoRoot, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
 const python = fs.existsSync(venvPython) ? venvPython : process.platform === 'win32' ? 'python' : 'python3';
 
+// Branded Chrome only where it is installed (macOS dev machines); CI installs Playwright's Chromium.
+const useChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
 test.use({
   trace: 'off', video: 'off', screenshot: 'off',
-  launchOptions: { channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+  launchOptions: { ...(useChrome ? { channel: 'chrome' } : {}), args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
 });
 
 const freePort = () => new Promise((resolve, reject) => {
@@ -80,6 +82,6 @@ test.describe('serve page', () => {
     await page.locator('#consent').check();
     await page.locator('#wizard-next').click();
     await expect(page.locator('#camera-panel')).toBeVisible();
-    await expect(page.locator('footer')).toContainText('Evaluation mode');
+    await expect(page.locator('footer')).toContainText('No liveness check');
   });
 });
