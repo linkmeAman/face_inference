@@ -6,6 +6,7 @@ import logging
 import os
 import shlex
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -148,7 +149,8 @@ def main():
     # A wildcard bind address is not a secure context, so browsers refuse the camera there.
     host = '127.0.0.1' if config['host'] in ('0.0.0.0', '::') else config['host']
     print(f"Face service: http://{f'[{host}]' if ':' in host else host}:{server.server_port}", flush=True)
-    hint = 'face-inference token' + (' --config ' + shlex.quote(args.config) if args.config else '')
+    quote = subprocess.list2cmdline if os.name == 'nt' else lambda parts: shlex.quote(parts[0])
+    hint = 'face-inference token' + (' --config ' + quote([args.config]) if args.config else '')
     if os.path.exists('/.dockerenv'):
         hint = 'docker exec <container> ' + hint
     print(f'Get the private API token with: {hint}', flush=True)
