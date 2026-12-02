@@ -8,7 +8,7 @@ info:
     stores encrypted biometric templates and matches vectors without CCC or PHP dependencies.
 
     ### Additional Endpoints and Static Assets (Not Operations)
-    * `GET /health`: Public health check (no authentication required). Returns `{"status": "ok", "api_version": "1", "storage": "sqlite"}`.
+    * `GET /health`: Public health check (no authentication required). Returns `{"status": "ok", "api_version": "1", "storage": "sqlite", "launcher": "serve"}` (`launcher` is `demo` under `face-inference demo`).
     * Static Frontend & Web Assets: Served directly from allowlisted files at `/`, `/app.mjs`, `/client.mjs`, `/style.css`.
     * Model and WASM Assets: Served under `/browser-face/*` (e.g., `capture.mjs`, `continuity.mjs`, `contract.json`, `core.mjs`, `facing.mjs`, `worker.mjs`) and `/vendor/browser-face/*` (e.g., `manifest.json`, `sface.onnx`, `yunet.onnx`, `ort-wasm-simd-threaded.wasm`).
     All `/api/v1/` endpoints require HTTP Bearer token authentication.
@@ -83,6 +83,9 @@ paths:
         Returns the safe browser contract, operational mode (COLLECT, EVALUATION, APPROVED),
         policy readiness, duplicate and recognition thresholds, and capacity limits.
       operationId: getConfig
+      security:
+        - BearerAuth: []
+        - SessionBearerAuth: []
       responses:
         '200':
           description: Safe configuration response
@@ -506,7 +509,7 @@ components:
     SessionBearerAuth:
       type: http
       scheme: bearer
-      description: Scoped session token beginning with v1.; valid only for its collection and action.
+      description: Scoped session token beginning with v1.; valid only for its collection and action, plus reading GET /api/v1/config.
     BearerAuth:
       type: http
       scheme: bearer

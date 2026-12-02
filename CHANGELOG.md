@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added a typed stdlib Python client for the REST API.
 - Added the `<face-capture>` web component package with npm packaging, export, and browser end-to-end coverage.
 - Added an OpenAPI 3.1 specification with route and runtime contract coverage tests.
-- Added a Docker image and compose configuration (not yet verified on a live daemon), plus deployment and air-gapped setup documentation.
+- Added a Docker image and compose configuration, plus deployment and air-gapped setup documentation.
 - Added CI, release, and models-release workflows, along with maintainer release guidance.
 - Added an opt-in, default-off cache of decrypted templates (`gallery_cache_enabled`), keyed by each template's ciphertext so deleted, expired or re-enrolled records are never served stale; plaintext stays in memory for at most 5 seconds. At 1,000 templates a recognition measured about 142 ms without it and about 44 ms with it. See `docs/guide.md` and `PRIVACY.md`.
 - Added `face-inference backup --output PATH` and `restore --input PATH`: consistent SQLite snapshots that verify integrity and the encryption key, never overwrite, and write files at 0600. A snapshot is unusable without its `config.json` key, so back up both and store them separately (`docs/backup.md`).
@@ -33,6 +33,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added an optional fail-closed PAD provider contract with no liveness model.
 - Added documentation for architecture, troubleshooting, deployment, privacy, security, compliance templates, export safety, deletion, API versioning, browser performance, and performance baselines.
 - Added ControlFace10K subset dataset attribution in `THIRD_PARTY_NOTICES.md`.
+
+- Added `FaceClient.create_session_token(collection_id, scope, ttl=300, person_id=None)` so a Python backend can mint browser tokens without raw HTTP.
+- Added a multi-arch (`linux/amd64`, `linux/arm64`) container image published to `ghcr.io/linkmeaman/face-inference` on each tagged release.
+- Added `tools/docker_smoke.sh` and CI jobs that run the browser end-to-end suite and the Docker Compose start, token, backup and restore procedure on every change. Docker Compose is now verified on a live daemon.
+
+### Fixed
+
+- `<face-capture>` now works with a session token: `GET /api/v1/config` accepts a valid, unexpired session token (it exposes only the public model contract and thresholds). Previously the component's first request was refused with `TOKEN_SCOPE`, so the documented secure embed path could not start.
+- The page served by `face-inference serve` and Docker no longer tells users to press Enter in a demo terminal: it leads with the API key and `face-inference token`, and its consent text says faces are stored on the face server. `GET /health` now reports `launcher` (`serve` or `demo`). The `demo` page is unchanged.
+- The startup message now prints a browsable URL instead of `http://0.0.0.0:…` (not a secure context, so no camera) and the right token command, including `--config` and `docker exec` inside a container.
+- The Docker entrypoint now runs `backup`, `restore` and `rotate-key`; `docs/docker.md` replaces the live-volume `tar` backup with the built-in consistent `backup`/`restore` procedure. The healthcheck answers within seconds of start (`--start-interval`), and `FACE_INFERENCE_PORT` selects the port in `compose.yaml` (same port inside and outside, so browser origins match).
+- The Python quickstart and README embed steps now work as written (same data directory for server and token; create the collection and allow the origin before minting a session token).
 
 ### Changed
 

@@ -457,6 +457,14 @@ class ClientTests(unittest.TestCase):
                 cols = real_client.list_collections()
                 self.assertTrue(any(c["id"] == "team-alpha" for c in cols))
 
+                minted = real_client.create_session_token("team-alpha", "recognize", ttl=60)
+                self.assertTrue(minted["token"].startswith("v1."))
+                base_url = f"http://127.0.0.1:{server.server_port}"
+                session_client = FaceClient(base_url, minted["token"])
+                self.assertEqual(session_client.get_config()["mode"], "EVALUATION")
+                with self.assertRaises(FaceApiError):
+                    session_client.list_collections()
+
                 real_client.add_person("team-alpha", "emp1", "Alice")
                 people = real_client.list_people("team-alpha")
                 self.assertTrue(any(p["id"] == "emp1" for p in people))

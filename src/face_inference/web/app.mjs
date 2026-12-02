@@ -49,7 +49,8 @@ export function initApp(options = {}) {
     let selectedPerson = null;
     let retryOperation = null;
     let errorAction = null;
-    const command = 'face-inference token --config ~/.face-inference-demo/config.json';
+    let command = 'face-inference token --config ~/.face-inference-demo/config.json';
+    let serveMode = false;
     const demoCommand = 'face-inference demo --open';
     const consentReason = doc.createElement('span');
     consentReason.id = 'consent-reason';
@@ -119,7 +120,7 @@ export function initApp(options = {}) {
         if (client?.pending) next = 'Select Retry save. A submitted request may already have saved.';
         else if (capture) next = heldResult ? 'Select Stop.' : 'Follow the camera instructions.';
         else if (loadFailed) next = 'Select Refresh to load the list. The last confirmed list is still shown.';
-        else if (!client) next = 'Press Enter in the demo terminal, or paste a key below.';
+        else if (!client) next = serveMode ? 'Paste the key printed by face-inference token, then select Connect.' : 'Press Enter in the demo terminal, or paste a key below.';
         else if (!currentCollection) next = 'Create a collection.';
         else if (!knownPeople) next = 'Select Refresh to load people before checking enrollment status.';
         else if (!knownPeople.length) next = 'Add a person to this collection.';
@@ -176,14 +177,15 @@ export function initApp(options = {}) {
             title = 'We are not sure the last save finished'; explanation = 'Retry the same save to check its result.'; action = 'Retry save';
             errorAction = () => $('retry').click();
         } else if (['AUTH_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'TOKEN_SCOPE'].includes(code)) {
-            title = 'This key is not valid any more'; explanation = 'Every demo restart creates a new key. Press Enter in the demo terminal to reopen this page connected.';
+            title = serveMode ? 'That key was not accepted' : 'This key is not valid any more'; explanation = serveMode ? 'Run face-inference token on the server and paste the key again.' : 'Every demo restart creates a new key. Press Enter in the demo terminal to reopen this page connected.';
             if (capture) stop();
             client = null; screen = 0; $('connection').hidden = false; $('workspace').hidden = true;
             if (pastedConnect) { const d = $('token-details'); if (d) d.open = true; }
-            action = 'Paste a key instead';
+            action = serveMode ? 'Enter the key again' : 'Paste a key instead';
             errorAction = () => { const d = $('token-details'); if (d) d.open = true; $('token').focus(); };
         } else if (err instanceof TypeError || ['AbortError', 'TimeoutError'].includes(err.name) || /fetch|network/i.test(detail)) {
-            title = "Can't reach the demo server"; explanation = 'The terminal running face-inference demo may have stopped. Start it again, then reload this page.';
+            title = serveMode ? "Can't reach the face server" : "Can't reach the demo server";
+            explanation = serveMode ? 'The face-inference server may have stopped. Start it again, then reload this page.' : 'The terminal running face-inference demo may have stopped. Start it again, then reload this page.';
             errorAction = () => win.location.reload();
         } else if (code === 'CONSENT_REQUIRED') {
             title = 'Consent is required'; explanation = 'Please confirm consent before capturing a face.'; screen = 1; errorAction = () => $('consent').focus();
@@ -192,7 +194,7 @@ export function initApp(options = {}) {
         } else if (['PERSON_NOT_FOUND', 'COLLECTION_NOT_FOUND'].includes(code)) {
             title = 'That person/collection no longer exists'; explanation = 'Refresh the list to see the current people and collections.'; action = 'Refresh'; errorAction = refreshCollections;
         } else if (['RATE_LIMIT', 'STORAGE_BUSY', 'SERVICE_UNAVAILABLE'].includes(code)) {
-            title = 'The demo is busy, try again in a moment'; explanation = 'Wait a moment and try again.';
+            title = serveMode ? 'The server is busy, try again in a moment' : 'The demo is busy, try again in a moment'; explanation = 'Wait a moment and try again.';
         } else if (['MODEL_MISMATCH', 'INCOMPATIBLE_GALLERY'].includes(code)) {
             title = 'Saved faces were made with a different model'; explanation = 'Review saved faces in Manage.'; action = 'Manage'; errorAction = openManage;
         } else if (code === 'CAMERA_DENIED' || err.name === 'NotAllowedError' || /allow camera access|permission denied/i.test(detail)) {
@@ -537,7 +539,7 @@ export function initApp(options = {}) {
                     if (mode !== 'recognize') {
                         if (mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
                             screen = 3;
-                            message("Face saved for " + person.name + ". In this demo it is marked 'pending approval', which is fine for testing.", 'success');
+                            message("Face saved for " + person.name + "." + (result.state !== 'PENDING' ? '' : ' ' + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing."), 'success');
                         }
                         held = $('result').textContent;
                         heldResult = true;
@@ -712,7 +714,7 @@ export function initApp(options = {}) {
         showResult(result);
         if (previous?.mode === 'enroll' && ['ACTIVE', 'PENDING'].includes(result.state)) {
             screen = 3;
-            message("Face saved for " + previous.person.name + ". In this demo it is marked 'pending approval', which is fine for testing.", 'success');
+            message("Face saved for " + previous.person.name + "." + (result.state !== 'PENDING' ? '' : ' ' + (serveMode ? 'It' : 'In this demo it') + " is marked 'pending approval', which is fine for testing."), 'success');
             guide();
         }
     });
@@ -745,6 +747,31 @@ export function initApp(options = {}) {
             event.returnValue = '';
         }
     });
+
+    // The same page serves `face-inference serve` (and Docker), which has no demo terminal to press Enter in.
+    function useServeCopy() {
+        serveMode = true;
+        command = 'face-inference token';
+        doc.title = 'Face inference';
+        doc.querySelector('header h1').textContent = 'Face inference';
+        const section = $('connection');
+        section.querySelector('h2').textContent = 'Connect to the face server';
+        section.querySelector('p').textContent = 'Paste the private API key. To print it, run this on the server:';
+        section.querySelector('.connect-steps').hidden = true;
+        const demoCommandBox = $('copy-demo-command').parentElement;
+        demoCommandBox.hidden = demoCommandBox.previousElementSibling.hidden = true;
+        const details = $('token-details');
+        details.open = true;
+        details.querySelector('summary').hidden = true;
+        $('copy-command').previousElementSibling.textContent = command;
+        $('copy-command').nextElementSibling.textContent = 'Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.';
+        $('consent').nextSibling.textContent = 'I agree that my face may be captured and stored, encrypted, on this face server.';
+        doc.querySelector('footer').firstChild.textContent = 'No liveness check: do not use results for unattended security decisions. ';
+        guide();
+    }
+    win?.fetch?.('/health').then(response => response.json()).then(body => {
+        if (body?.data?.launcher === 'serve') useServeCopy();
+    }).catch(() => {});
 
     guide();
     if (demoToken) {

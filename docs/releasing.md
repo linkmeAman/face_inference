@@ -19,7 +19,10 @@ This document outlines the release process for `face-inference`, including PyPI 
    - Creates a tagged release on GitHub.
    - Automatically extracts changelog notes for the release version from `CHANGELOG.md` (with `--generate-notes` fallback).
    - Attaches built Python distribution artifacts (`.whl` and `.tar.gz`).
-4. **Model Assets Release (`models-release.yml`)**:
+4. **Container Image (`ghcr.io/linkmeaman/face-inference`)**:
+   - Built for `linux/amd64` and `linux/arm64` and pushed to the GitHub Container Registry with the workflow's `GITHUB_TOKEN` (`packages: write`); no extra secret is needed.
+   - Tags: `X.Y.Z`, `X.Y` and `latest`.
+5. **Model Assets Release (`models-release.yml`)**:
    - Model binaries (`sface.onnx`, `yunet.onnx`, `ort-wasm-simd-threaded.wasm`) total ~23 MB and are currently still bundled into the PyPI wheel. The `models-v1` release is published, so a later release can stop bundling them and rely on `face-inference models fetch`.
    - A dedicated workflow packages assets using `tools/package_assets.py` (which verifies `manifest.json` SHA-256 hashes and writes `SHA256SUMS`) and attaches them to a GitHub release tag (default `models-v1`).
    - `face-inference models fetch` downloads from:
@@ -76,6 +79,10 @@ To publish `@linkmeAman/face-capture` or `face-capture` to the npm registry with
    - **Secret**: Paste the copied npm access token.
 8. Click **Add secret**.
 
+### 4. Make the Container Image Public (after the first release)
+
+GHCR creates a new package as **private**. After the first tagged release has pushed the image, open `https://github.com/users/linkmeAman/packages/container/face-inference/settings`, set **Package visibility** to **Public**, and link it to this repository so `docker pull ghcr.io/linkmeaman/face-inference:X.Y.Z` works without logging in.
+
 ---
 
 ## Release Checklist
@@ -125,6 +132,10 @@ uv build
 
 # 4. Run web component tests
 cd packages/face-capture && npm test && cd ../..
+
+# 5. Browser end-to-end tests and the Docker Compose backup/restore smoke test
+scripts/check.sh
+tools/docker_smoke.sh
 ```
 
 Clean up temporary build files:
@@ -174,7 +185,11 @@ When tag `v*.*.*` is pushed, `.github/workflows/release.yml` executes:
    - Runs `npm test` in `packages/face-capture` (which builds the package via `pretest` before testing; no `npm ci` is needed as the package has no external dependencies).
    - Executes `npm publish --provenance --access public` using secret `NPM_TOKEN`.
 
-4. **`github-release` Job**:
+4. **`container` Job**:
+   - Depends on `verify`.
+   - Builds the `Dockerfile` for `linux/amd64` and `linux/arm64` with Buildx/QEMU and pushes `ghcr.io/linkmeaman/face-inference` tagged `X.Y.Z`, `X.Y` and `latest`.
+
+5. **`github-release` Job**:
    - Depends on `verify` and `pypi`.
    - Downloads built distributions from `verify`.
    - Extracts release notes matching version `X.Y.Z` from `CHANGELOG.md`.
@@ -187,7 +202,7 @@ When tag `v*.*.*` is pushed, `.github/workflows/release.yml` executes:
 Model binaries are packaged and uploaded separately to conserve bandwidth and repository size.
 
 ### Source of Truth
-- Packaging script: `tools/package_assets.py` (added in task B2; inspect `tools/package_assets.py` or `git show mig/b2:tools/package_assets.py`).
+- Packaging script: `tools/package_assets.py`.
 - Assets packaged: `sface.onnx`, `yunet.onnx`, `ort-wasm-simd-threaded.wasm`, `ort-wasm-simd-threaded.mjs`, `ort.wasm.min.mjs`, and `manifest.json`.
 - Output: `dist-assets/*` and `dist-assets/SHA256SUMS`.
 - Default tag: `models-v1`.

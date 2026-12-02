@@ -221,7 +221,7 @@ class SessionTokenTests(unittest.TestCase):
         for path, payload, method in [('/api/v1/collections/team/enrollments', {'person_id': 'b'}, None),
                                       ('/api/v1/collections/other/enrollments', {'person_id': 'a'}, None),
                                       ('/api/v1/collections/team/recognitions', {}, None),
-                                      ('/api/v1/config', None, None), (mint, body, None),
+                                      (mint, body, None),
                                       ('/api/v1/collections/team/people/a/face', {}, 'DELETE'),
                                       ('/api/v1/collections/team/export', None, None)]:
             with self.subTest(path=path, payload=payload):
@@ -230,12 +230,17 @@ class SessionTokenTests(unittest.TestCase):
             self.assertEqual(self.request(mint, {**body, 'ttl': ttl})[0], 400)
         self.assertEqual(self.request(mint, {**body, 'collection_id': 'missing'})[0], 404)
         self.assertEqual(self.request('/api/v1/config')[0], 200)
+        self.assertEqual(self.request('/api/v1/config', None, token)[0], 200)
         status, result = self.request('/api/v1/collections/other/enrollments', {'person_id': 'a'}, token)
         self.assertEqual((status, result['code']), (403, 'TOKEN_SCOPE'))
         self.service.clock = lambda: 1300
         status, result = self.request('/api/v1/collections/team/enrollments', {'person_id': 'a'}, token)
         self.assertEqual((status, result['code']), (401, 'TOKEN_EXPIRED'))
+        status, result = self.request('/api/v1/config', None, token)
+        self.assertEqual((status, result['code']), (401, 'TOKEN_EXPIRED'))
         self.service.clock = lambda: 1000
+        status, result = self.request('/api/v1/config', None, token[:-1] + ('A' if token[-1] != 'A' else 'B'))
+        self.assertEqual((status, result['code']), (401, 'TOKEN_INVALID'))
         status, result = self.request('/api/v1/collections/team/enrollments', {'person_id': 'a'}, token[:-1] + ('A' if token[-1] != 'A' else 'B'))
         self.assertEqual((status, result['code']), (401, 'TOKEN_INVALID'))
         status, result = self.request(mint, {'collection_id': 'team', 'scope': 'recognize', 'ttl': 1})

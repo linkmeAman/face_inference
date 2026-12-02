@@ -84,4 +84,4 @@ Open [http://127.0.0.1:8000/examples/web/index.html](http://127.0.0.1:8000/examp
 > [!WARNING]
 > **Security Notice**:
 > The UI includes a token input labelled **"dev only — use session tokens in production"**.
-> Long-lived operator API tokens should never be embedded in public client code. Scoped, short-lived session-token minting lands in upcoming task **A3**.
+> Long-lived operator API tokens should never be embedded in public client code. Mint scoped, short-lived session tokens from your backend with `POST /api/v1/session-tokens` (see [docs/guide.md](../docs/guide.md)).

@@ -285,6 +285,27 @@ test.describe('FaceCaptureElement Real-Browser E2E', () => {
     return `http://127.0.0.1:${staticPort}/examples/embed.html?${params.toString()}`;
   }
 
+  test('a scoped session token (no admin token in the page) starts capture', async ({ page }) => {
+    const api = (route, body) => fetch(`http://127.0.0.1:${pythonPort}${route}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then((res) => res.json());
+    await api('/api/v1/collections', { id: 'session-collection', name: 'Session', idempotency_key: 'session-collection' });
+    const minted = await api('/api/v1/session-tokens', { collection_id: 'session-collection', scope: 'recognize', ttl: 300 });
+    const sessionToken = minted.data.token;
+    expect(sessionToken).toMatch(/^v1\./);
+
+    await page.goto(getEmbedUrl({ token: sessionToken, collection: 'session-collection', mode: 'recognize', 'person-id': '' }));
+    const outcome = page.evaluate(() => new Promise((resolve) => {
+      const el = document.querySelector('face-capture');
+      el.addEventListener('face-ready', () => resolve({ type: 'face-ready' }), { once: true });
+      el.addEventListener('face-error', (e) => resolve({ type: 'face-error', detail: e.detail }), { once: true });
+    }));
+    await page.locator('face-capture').locator('.btn-start').click();
+    expect(await outcome).toEqual({ type: 'face-ready' });
+  });
+
   test('consent gate blocks start until checked in enroll mode', async ({ page }) => {
     await page.goto(getEmbedUrl({ mode: 'enroll' }));
 

@@ -17,12 +17,14 @@
 
 <face-capture
   api-url="http://127.0.0.1:6122"
-  token="YOUR_PRIVATE_TOKEN"
+  token="SESSION_TOKEN"
   collection="default"
   mode="recognize"
   autostart>
 </face-capture>
 ```
+
+`SESSION_TOKEN` is a short-lived token your backend mints with `POST /api/v1/session-tokens` (Python: `FaceClient.create_session_token`); never put the server's admin token in a public page. The collection must already exist, and a page on another origin must be listed in `FACE_INFERENCE_ALLOWED_ORIGINS`. Step-by-step: [Embed in Your Own Page](https://github.com/linkmeAman/face_inference#embed-in-your-own-page).
 
 ---
 

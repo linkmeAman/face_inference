@@ -157,6 +157,7 @@ def main(*, port=None, reset=False, yes=False, reopen=False):
                 'id': 'demo', 'name': 'Demo', 'idempotency_key': 'demo-collection'})
         server = FaceHTTPServer(('127.0.0.1', config['port'] if port is not None else 0), service)
         server.daemon_threads = False
+        server.launcher = 'demo'
         stopped = threading.Event()
         handoff_lock = threading.Lock()
         previous = signal.getsignal(signal.SIGTERM)

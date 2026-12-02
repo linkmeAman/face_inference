@@ -76,7 +76,7 @@ Clone the repository to your computer and navigate into the project directory:
 > [!NOTE]
 > **After the first release:** Once the package is officially published to PyPI, you will be able to install it using `pip install face-inference` or run it instantly with `uvx face-inference`. Until that release is published, installing from your local git clone is the primary path.
 > 
-> **Docker Alternative:** If you prefer running through [Docker](glossary.md#docker-image-and-container), run `docker compose up -d`. Labelled honestly: *Not yet verified on a live Docker by the maintainers*. See [docs/docker.md](docker.md).
+> **Docker Alternative:** If you prefer running through [Docker](glossary.md#docker-image-and-container), run `docker compose up -d --wait`, then `docker compose exec face face-inference token` for the key. See [docs/docker.md](docker.md).
 
 Create an isolated [virtual environment](glossary.md#virtual-environment-venv) (`.venv`) and install the package:
 
@@ -162,17 +162,17 @@ Start the server process in your terminal:
 Now connect from your browser:
 
 1. Open your web browser and navigate to: **http://127.0.0.1:6122** ([localhost](glossary.md#localhost-127001) on [port](glossary.md#port) 6122).
-2. On **Connect to your demo**, expand the **Paste a key instead** fallback and paste the 43-character token you printed in Step 3 into **Private key**.
-3. Click **Connect**. The key is held only in this tab's memory; with `serve`, use this fallback again after reloading.
+2. On **Connect to the face server**, paste the 43-character token you printed in Step 3 into **Private key**.
+3. Click **Connect**. The key is held only in this tab's memory; paste it again after reloading.
 
-The connection screen leads with `Go to the terminal window where the demo is running.` / `Press Enter. This page opens again, already connected.` / `Using another terminal? Run: face-inference demo --open`. Those instructions apply to the separate `face-inference demo` launcher. From this checkout, use `.venv/bin/face-inference demo --open` (PowerShell: `.\.venv\Scripts\face-inference.exe demo --open`). Inside **Paste a key instead**, the screen shows `face-inference token --config ~/.face-inference-demo/config.json` with **Copy** and the macOS tip to add `| pbcopy`; that command also uses the demo's separate data directory. For the `serve` command used in this guide, use the token printed in Step 3 (`.venv/bin/face-inference token`, or `.\.venv\Scripts\face-inference.exe token` in PowerShell). See the [quick webcam demo](testing.md#1-quick-webcam-demo) for its data directory and fallback commands.
+The connection screen shows `face-inference token` with **Copy** (and the Docker variant `docker compose exec face face-inference token`). From this checkout, run `.venv/bin/face-inference token` (PowerShell: `.\.venv\Scripts\face-inference.exe token`). The separate `face-inference demo` launcher shows a different screen that reconnects when you press Enter in its terminal; see the [quick webcam demo](testing.md#1-quick-webcam-demo).
 
 - **You should see:** Terminal output:
   ```text
   Face service: http://127.0.0.1:6122
-  Use python -m face_inference token in your terminal to get the private API token.
+  Get the private API token with: face-inference token
   ```
-  The page shows **Face demo**, **Step 1 of 3**, and the three steps **Your name**, **Enroll**, **Recognize**. The first screen is **Who is enrolling?**
+  The page shows **Face inference**, **Step 1 of 3**, and the three steps **Your name**, **Enroll**, **Recognize**. The first screen is **Who is enrolling?**
 - **If you do not see that:** see [docs/common-problems.md#invalid-token-or-401](common-problems.md#invalid-token-or-401) or [docs/common-problems.md#page-will-not-load](common-problems.md#page-will-not-load).
 
 ---
@@ -184,7 +184,7 @@ A [collection](glossary.md#collection) is a named folder or group of people (suc
 1. If no collection exists, enter `Team One` in **Name your collection** and click **Create collection**. Its generated ID is `team-one`, used later in this guide.
 2. If a collection already exists, use the footer's **Manage** link to select it. To make a new one, expand **Create another collection**, enter **Collection name**, and select **Create collection**. Close the dialog to return to the wizard.
 3. In **Who is enrolling?**, enter `Alice Smith` in **Your name**, or choose an existing `Continue as <name> · face saved` / `Continue as <name> · no face saved yet` button.
-4. Read and tick `I agree that this demo may capture my face and store it, encrypted, on this computer.` Only proceed with the person's informed, explicit [consent](glossary.md#consent).
+4. Read and tick `I agree that my face may be captured and stored, encrypted, on this face server.` Only proceed with the person's informed, explicit [consent](glossary.md#consent).
 5. Select **Next: open camera**. For a new name, this creates the person and starts enrollment. The button stays disabled with a hint until a name and consent are given.
 
 **Manage** contains the collection selector, **Refresh**, and a **Person | Face status | Actions** table. **Enroll** is available for people without a face; **Check face** and **Delete face** appear once face data exists.
@@ -200,7 +200,7 @@ A [collection](glossary.md#collection) is a named folder or group of people (suc
 2. **Position your face:** Keep one face centered inside the circle in good light and hold still. Allow about 10–15 seconds for capture.
 3. **Follow the live instruction:** Examples include `Capturing...`, `Move closer`, and `Your face left the circle, so the capture started again. Hold still.` Leaving the circle restarts capture. Select **Cancel** to stop.
 
-- **You should see:** The camera closes and the page says `Face saved for Alice Smith. In this demo it is marked 'pending approval', which is fine for testing.` It advances to **Step 3 of 3**, **Try recognition**.
+- **You should see:** The camera closes and the page says `Face saved for Alice Smith. It is marked 'pending approval', which is fine for testing.` It advances to **Step 3 of 3**, **Try recognition**.
 - **If you do not see that:** follow the error card's explanation and action button (such as **Try again**). `This face is already saved for another person` offers **Manage** to check saved people. For camera errors, see [docs/common-problems.md#camera-blocked-or-permission-denied](common-problems.md#camera-blocked-or-permission-denied) or [docs/common-problems.md#black-camera-screen](common-problems.md#black-camera-screen).
 
 > [!NOTE]
@@ -236,7 +236,7 @@ A result is not proof of identity. Synthetic-face checks have shown that a looka
 
 1. **How to stop the service:** Switch to the terminal window where `face-inference serve` is running and press <kbd>Ctrl</kbd> + <kbd>C</kbd>.
 2. **Restart:** Run `.venv/bin/face-inference serve` (PowerShell: `.\.venv\Scripts\face-inference.exe serve`).
-3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted on your disk. After reloading a `face-inference demo` page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. With `serve`, expand **Paste a key instead** and enter the private key again to connect. Alice Smith remains available under **Continue as Alice Smith · face saved** and in **Manage** as **Saved, approval pending** (or **Enrolled**).
+3. **Where did the data go?** All collections, enrolled face templates, and configuration are persisted on your disk. After reloading a `face-inference demo` page, press Enter in the demo terminal or run `face-inference demo --open` from another terminal to reopen already connected. With `serve`, enter the private key again to connect. Alice Smith remains available under **Continue as Alice Smith · face saved** and in **Manage** as **Saved, approval pending** (or **Enrolled**).
 
 - **You should see:** The server terminates cleanly on <kbd>Ctrl</kbd> + <kbd>C</kbd> and restarts immediately without losing any enrolled faces.
 - **If you do not see that:** see [docs/common-problems.md#port-already-in-use](common-problems.md#port-already-in-use).

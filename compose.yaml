@@ -7,12 +7,14 @@ services:
     restart: unless-stopped
     ports:
       # Bind to loopback interface by default for privacy
-      - "127.0.0.1:6122:6122"
+      # Same port inside and out: the server only trusts browser origins on its own port.
+      - "127.0.0.1:${FACE_INFERENCE_PORT:-6122}:${FACE_INFERENCE_PORT:-6122}"
     volumes:
       - face-data:/data
     environment:
       # Environment passthrough for allowed origins (defaults to empty)
       - FACE_INFERENCE_ALLOWED_ORIGINS=${FACE_INFERENCE_ALLOWED_ORIGINS:-}
+      - FACE_INFERENCE_PORT=${FACE_INFERENCE_PORT:-6122}
 
   # Commented Caddy reverse-proxy block for HTTPS termination.
   # Note: Browser camera access (getUserMedia) requires a secure context (HTTPS)

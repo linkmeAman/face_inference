@@ -45,6 +45,7 @@ def finite_float(value):
 
 class FaceHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
+    launcher = 'serve'  # 'demo' makes the page show the demo launcher's reconnect steps
     allow_reuse_address = True
 
     def __init__(self, address, service, root=ROOT):
@@ -150,13 +151,15 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(authorization.encode(), expected.encode()):
             if not authorization.startswith('Bearer v1.'):
                 raise FaceError('AUTH_REQUIRED', 'A valid API token is required', 401)
-            if (self.command != 'POST' or len(parts) != 5 or parts[:3] != ['api', 'v1', 'collections']
+            # <face-capture> reads the public model contract before capturing with a session token.
+            config_read = self.command == 'GET' and parts == ['api', 'v1', 'config']
+            if not config_read and (self.command != 'POST' or len(parts) != 5 or parts[:3] != ['api', 'v1', 'collections']
                     or parts[4] not in ('enrollments', 'recognitions')):
                 raise FaceError('TOKEN_SCOPE', 'Session token is not permitted', 403)
             try:
                 claims = tokens.verify(base64.urlsafe_b64decode(self.server.service.config['session_secret']),
-                    authorization[7:], collection=identifier(parts[3]),
-                    scope={'enrollments': 'enroll', 'recognitions': 'recognize'}[parts[4]],
+                    authorization[7:], collection=None if config_read else identifier(parts[3]),
+                    scope=None if config_read else {'enrollments': 'enroll', 'recognitions': 'recognize'}[parts[4]],
                     now=self.server.service.clock())
             except tokens.TokenError as error:
                 code = 'TOKEN_SCOPE' if error.reason in ('scope', 'collection') else 'TOKEN_EXPIRED' if error.reason == 'expired' else 'TOKEN_INVALID'
@@ -201,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
             raise FaceError('NOT_FOUND', 'Route not found', 404)
         service = self.server.service
         if self.command == 'GET' and path == '/health':
-            self.respond(dict(status='ok', api_version='1', storage='sqlite'))
+            self.respond(dict(status='ok', api_version='1', storage='sqlite', launcher=self.server.launcher))
             return
         if path.startswith('/api/'):
             if self.command == 'OPTIONS':
