@@ -170,7 +170,7 @@ The connection screen shows `face-inference token` with **Copy** (and the Docker
 - **You should see:** Terminal output:
   ```text
   Face service: http://127.0.0.1:6122
-  Get the private API token with: face-inference token
+  Get the private API token with: face-inference token --config <path to your config.json>
   ```
   The page shows **Face inference**, **Step 1 of 3**, and the three steps **Your name**, **Enroll**, **Recognize**. The first screen is **Who is enrolling?**
 - **If you do not see that:** see [docs/common-problems.md#invalid-token-or-401](common-problems.md#invalid-token-or-401) or [docs/common-problems.md#page-will-not-load](common-problems.md#page-will-not-load).
