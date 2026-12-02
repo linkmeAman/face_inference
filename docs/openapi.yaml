@@ -8,7 +8,7 @@ info:
     stores encrypted biometric templates and matches vectors without CCC or PHP dependencies.
 
     ### Additional Endpoints and Static Assets (Not Operations)
-    * `GET /health`: Public health check (no authentication required). Returns `{"status": "ok", "api_version": "1", "storage": "sqlite", "launcher": "serve"}` (`launcher` is `demo` under `face-inference demo`).
+    * `GET /health`: Public health check (no authentication required). Returns `{"error": 0, "error_msg": "", "message": "", "code": "", "data": {"status": "ok", "api_version": "1", "storage": "sqlite", "launcher": "serve"}}` (`launcher` is `demo` under `face-inference demo`).
     * Static Frontend & Web Assets: Served directly from allowlisted files at `/`, `/app.mjs`, `/client.mjs`, `/style.css`.
     * Model and WASM Assets: Served under `/browser-face/*` (e.g., `capture.mjs`, `continuity.mjs`, `contract.json`, `core.mjs`, `facing.mjs`, `worker.mjs`) and `/vendor/browser-face/*` (e.g., `manifest.json`, `sface.onnx`, `yunet.onnx`, `ort-wasm-simd-threaded.wasm`).
     All `/api/v1/` endpoints require HTTP Bearer token authentication.

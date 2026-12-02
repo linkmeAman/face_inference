@@ -1,5 +1,7 @@
 import json
 import os
+import shlex
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -314,7 +316,9 @@ def test_serve_uses_overrides_and_warns(config_file, monkeypatch, capsys, host):
     assert output.err == expected
     shown = {'0.0.0.0': '127.0.0.1', '::': '127.0.0.1', '::1': '[::1]'}.get(host, host)
     assert f'Face service: http://{shown}:9000\n' in output.out
-    assert f'face-inference token --config {config_file}\n' in output.out
+    quoted = (subprocess.list2cmdline([str(config_file)]) if os.name == 'nt'
+              else shlex.quote(str(config_file)))
+    assert f'face-inference token --config {quoted}\n' in output.out
 
 
 def test_serve_token_hint_inside_docker(config_file, monkeypatch, capsys):
@@ -329,7 +333,10 @@ def test_serve_token_hint_inside_docker(config_file, monkeypatch, capsys):
     monkeypatch.setattr(os.path, 'exists', lambda p: p == '/.dockerenv' or real_exists(p))
     assert cli.main() == 0
     out = capsys.readouterr().out
-    assert 'Get the private API token with: docker exec <container> face-inference token\n' in out
+    quoted = (subprocess.list2cmdline([str(config_file)]) if os.name == 'nt'
+              else shlex.quote(str(config_file)))
+    assert (f'Get the private API token with: docker exec <container> '
+            f'face-inference token --config {quoted}\n') in out
 
 
 def test_concurrent_session_secret_migration(config_file):

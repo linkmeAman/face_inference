@@ -22,7 +22,7 @@ class HealthResponse(TypedDict, total=False):
     launcher: str
 
 
-class SessionToken(TypedDict, total=False):
+class SessionToken(TypedDict):
     token: str
     expires_at: int
 
