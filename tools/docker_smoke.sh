@@ -10,7 +10,10 @@ unset COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR
 export COMPOSE_FILE="$PWD/compose.yaml"
 # Never inherit COMPOSE_PROJECT_NAME: cleanup runs `down -v`, which would delete that project's data.
 export COMPOSE_PROJECT_NAME="fi-smoke-$$"
-export FACE_INFERENCE_PORT="${FACE_INFERENCE_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}"
+port_set=${FACE_INFERENCE_PORT+x}
+free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
+FACE_INFERENCE_PORT="${FACE_INFERENCE_PORT:-$(free_port)}"
+export FACE_INFERENCE_PORT
 URL="http://127.0.0.1:$FACE_INFERENCE_PORT"
 WORK=$(mktemp -d)
 cleanup() { docker compose down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$WORK"; }
@@ -28,7 +31,15 @@ api() { curl -sS --fail-with-body -H "Authorization: Bearer $TOKEN" -H 'Content-
 
 step 'Build and start'
 docker compose build --quiet
-docker compose up -d --wait --quiet-pull
+attempt=1
+until docker compose up -d --wait --quiet-pull; do
+    [ -z "$port_set" ] && [ "$attempt" -lt 3 ] || exit 1
+    docker compose down -v --remove-orphans >/dev/null 2>&1 || true
+    FACE_INFERENCE_PORT=$(free_port)
+    export FACE_INFERENCE_PORT
+    URL="http://127.0.0.1:$FACE_INFERENCE_PORT"
+    attempt=$((attempt + 1))
+done
 wait_healthy
 docker compose logs face | grep -q 'docker exec <container> face-inference token' \
     || { echo 'FAIL: startup output lacks the container token hint' >&2; exit 1; }
@@ -41,9 +52,10 @@ api -X POST "$URL/api/v1/collections/smoke/people" -d '{"id":"alice","name":"Ali
 api -H "Origin: $URL" -X POST "$URL/api/v1/collections/smoke/people" -d '{"id":"bob","name":"Bob","idempotency_key":"smoke-person-browser"}' >/dev/null
 
 step 'Backup while running (docs/docker.md)'
+docker compose cp face:/data/config.json "$WORK/config.json"
 docker compose exec -T face face-inference backup --output /data/backup.sqlite3
 docker compose cp face:/data/backup.sqlite3 "$WORK/faces-backup.sqlite3"
-docker compose cp face:/data/config.json "$WORK/config.json"
+docker compose exec -T face cat /data/config.json | cmp - "$WORK/config.json"
 docker compose exec -T face rm /data/backup.sqlite3
 
 step 'Wipe the volume and start fresh (new key)'
