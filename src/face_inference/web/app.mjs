@@ -79,12 +79,13 @@ export function initApp(options = {}) {
         const knownPeople = !loadFailed && peopleCollection === currentCollection ? people : null;
         const stale = loadFailed ? 'Select Refresh to load the list first' : '';
         const eligible = knownPeople?.some(person => ['ACTIVE', 'PENDING'].includes(person.state));
+        const checkingLauncher = launcherKnown ? '' : 'Checking the server…';
         disabled($('collection'), 'collection-reason', busy || noCollection);
         disabled($('refresh'), 'refresh-reason', busy);
         disabled($('add-collection'), 'add-collection-reason', busy);
         disabled($('add-person'), 'add-person-reason', busy || noCollection || stale);
         disabled($('recognize'), 'recognize-reason', busy || noCollection || stale ||
-            (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : !eligible ? 'Enroll a face first' : ''));
+            (config?.mode === 'COLLECT' ? 'Recognition is unavailable in collection mode.' : !eligible ? 'Enroll a face first' : '') || checkingLauncher);
         disabled($('switch-camera'), 'switch-camera-reason', client?.pending
             ? 'Retry the previous save first' : canSwitch ? '' : 'No other camera is available.');
         $('switch-camera').hidden = !canSwitch;
@@ -92,7 +93,7 @@ export function initApp(options = {}) {
         const needsConsent = !$('consent').checked && peopleControls.some(control => control.consent);
         consentReason.textContent = needsConsent ? 'Tick this box before you enroll or check a face.' : '';
         for (const {button, reasonId, person, consent} of peopleControls) {
-            const reason = busy || stale;
+            const reason = busy || stale || (consent && !needsConsent ? checkingLauncher : '');
             disabled(button, reasonId, reason ? person.name + ': ' + reason : '');
             if (!reason && consent && needsConsent) {
                 button.disabled = true;
@@ -399,6 +400,7 @@ export function initApp(options = {}) {
 
     async function start(mode, person = null) {
         guard();
+        if (!launcherKnown) throw Error('Checking the server, try again in a moment');
         if (!ready()) throw Error('Select a collection first');
         if (mode === 'recognize' && config.mode === 'COLLECT') {
             throw Error('Recognition is unavailable in collection mode. Stop the camera or add another person.');
@@ -768,13 +770,20 @@ export function initApp(options = {}) {
         $('copy-command').previousElementSibling.textContent = command;
         $('copy-command').nextElementSibling.textContent = 'If the server was started with --config, FACE_INFERENCE_HOME or FACE_STANDALONE_CONFIG, run the exact token command it printed at startup. Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.';
         $('consent').nextSibling.textContent = 'I agree that my face may be captured and stored, encrypted, on this face server.';
+        if (capture?.active) stop();
         if ($('consent').checked) $('consent').checked = false;
         doc.querySelector('footer').firstChild.textContent = 'No liveness check: do not use results for unattended security decisions. ';
         guide();
     }
-    Promise.resolve(win?.fetch?.('/health')).then(response => response?.json()).then(body => {
-        if (body?.data?.launcher === 'serve') useServeCopy();
-    }).catch(() => {}).finally(() => {
+    let healthTimer;
+    const healthTimeout = new Promise(resolve => { healthTimer = setTimeout(resolve, 5000); });
+    Promise.race([
+        Promise.resolve().then(() => win?.fetch?.('/health')).then(response => response?.json()),
+        healthTimeout
+    ]).then(body => {
+        if (body?.data?.launcher !== 'demo') useServeCopy();
+    }, useServeCopy).catch(() => {}).finally(() => {
+        clearTimeout(healthTimer);
         launcherKnown = true;
         $('connection').hidden = Boolean(client);
         guide();
