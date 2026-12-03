@@ -129,6 +129,7 @@ class MockWindow {
     this.confirmAnswer = true;
     this.location = {hostname: '127.0.0.1', hash: '', pathname: '/', search: ''};
     this.history = {replaceState: () => { this.location.hash = ''; }};
+    this.fetch = async () => ({json: async () => ({data: {launcher: 'demo'}})});
   }
   addEventListener(type, fn) {
     this.listeners[type] = this.listeners[type] || [];
@@ -240,11 +241,13 @@ describe('launcher copy', () => {
     el('copy-command').nextElementSibling = {textContent: 'Tip: add | pbcopy (macOS) to copy the key straight to your clipboard.'};
     el('consent').nextSibling = {textContent: 'I agree that this demo may capture my face and store it, encrypted, on this computer.'};
     win.fetch = fetch;
-    initApp({doc, win, FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
-    return {doc, el, connectionCopy};
+    const app = initApp({doc, win, FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+    return {doc, el, connectionCopy, app};
   };
 
-  test('keeps Connect hidden and Next disabled until demo health settles', async () => {
+  test('keeps Connect hidden and Next disabled until demo health settles', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const clearTimer = t.mock.method(globalThis, 'clearTimeout');
     let resolveHealth;
     const {el} = setup(url => {
       assert.equal(url, '/health');
@@ -252,9 +255,12 @@ describe('launcher copy', () => {
     });
     assert.equal(el('connection').hidden, true);
     assert.equal(el('wizard-next').disabled, true);
+    await Promise.resolve();
     resolveHealth({json: async () => ({data: {launcher: 'demo'}})});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(el('connection').hidden, false);
+    assert.equal(clearTimer.mock.callCount(), 1);
+    assert.notEqual(clearTimer.mock.calls[0].arguments[0], undefined);
   });
 
   test('waits for health even with name and consent, and keeps an existing connection hidden', async () => {
@@ -277,6 +283,7 @@ describe('launcher copy', () => {
     let resolveHealth;
     const {doc, el, connectionCopy} = setup(() => new Promise(resolve => { resolveHealth = resolve; }));
     el('consent').checked = true;
+    await Promise.resolve();
     resolveHealth({json: async () => ({data: {launcher: 'serve'}})});
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(doc.title, 'Face inference');
@@ -306,21 +313,91 @@ describe('launcher copy', () => {
   for (const [name, fetch] of [
     ['fetch rejection', async () => { throw Error('offline'); }],
     ['invalid JSON', async () => ({json: async () => { throw SyntaxError('invalid JSON'); }})],
-    ['malformed health data', async () => ({json: async () => ({data: null})})]
+    ['malformed health data', async () => ({json: async () => ({data: null})})],
+    ['unknown launcher', async () => ({json: async () => ({data: {launcher: 'other'}})})]
   ]) {
-    test(`${name} keeps demo copy and reveals Connect`, async () => {
+    test(`${name} uses serve copy and reveals Connect`, async () => {
       const {doc, el, connectionCopy} = setup(fetch);
-      const consentCopy = el('consent').nextSibling.textContent;
       el('consent').checked = true;
       await new Promise(resolve => setImmediate(resolve));
-      assert.equal(doc.title, 'Face demo');
-      assert.equal(connectionCopy.h2.textContent, 'Connect to your demo');
-      assert.equal(el('consent').nextSibling.textContent, consentCopy);
-      assert.equal(el('consent').checked, true);
-      assert.equal(el('copy-command').previousElementSibling.textContent, 'face-inference token --config ~/.face-inference-demo/config.json');
+      assert.equal(doc.title, 'Face inference');
+      assert.equal(connectionCopy.h2.textContent, 'Connect to the face server');
+      assert.equal(el('consent').nextSibling.textContent, 'I agree that my face may be captured and stored, encrypted, on this face server.');
+      assert.equal(el('consent').checked, false);
+      assert.equal(el('copy-command').previousElementSibling.textContent, 'face-inference token');
       assert.equal(el('connection').hidden, false);
     });
   }
+
+  test('a stalled health request uses serve copy and reveals Connect after 5000 ms', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const {doc, el, connectionCopy} = setup(() => new Promise(() => {}));
+    el('consent').checked = true;
+    t.mock.timers.tick(4999);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(el('connection').hidden, true);
+    assert.equal(doc.title, 'Face demo');
+    t.mock.timers.tick(1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(doc.title, 'Face inference');
+    assert.equal(connectionCopy.h2.textContent, 'Connect to the face server');
+    assert.equal(el('consent').checked, false);
+    assert.equal(el('consent').nextSibling.textContent, 'I agree that my face may be captured and stored, encrypted, on this face server.');
+    assert.equal(el('copy-command').previousElementSibling.textContent, 'face-inference token');
+    assert.equal(el('connection').hidden, false);
+  });
+
+  test('a stalled JSON body times out and a late demo response keeps serve consent', async t => {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    let resolveBody;
+    const {doc, el} = setup(async () => ({json: () => new Promise(resolve => { resolveBody = resolve; })}));
+    await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(5000);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(doc.title, 'Face inference');
+    assert.equal(el('connection').hidden, false);
+    el('consent').checked = true;
+    resolveBody({data: {launcher: 'demo'}});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(doc.title, 'Face inference');
+    assert.equal(el('consent').checked, true);
+    assert.equal(el('consent').nextSibling.textContent, 'I agree that my face may be captured and stored, encrypted, on this face server.');
+  });
+
+  test('existing-person capture waits for demo health even with consent', async () => {
+    let resolveHealth;
+    FakeAutomaticCapture.lastInstance = null;
+    const {el, app} = setup(() => new Promise(resolve => { resolveHealth = resolve; }));
+    el('token').value = 'token';
+    await el('connect').click();
+    const actions = el('people').children[0].children[2].children;
+    assert.equal(actions[0].getAttribute('aria-describedby'), 'consent-reason');
+    assert.equal(actions[2].getAttribute('aria-describedby'), 'consent-reason');
+    el('consent').checked = true;
+    await el('consent').dispatchEvent({type: 'change'});
+    for (const index of [0, 2]) {
+      assert.equal(actions[index].disabled, true);
+      assert.equal(actions[index + 1].textContent, 'Alice: Checking the server…');
+      await actions[index].click();
+      assert.equal(el('error-detail').textContent, 'Checking the server, try again in a moment');
+    }
+    assert.equal(actions[4].disabled, false);
+    assert.equal(el('recognize').disabled, true);
+    assert.equal(el('recognize-reason').textContent, 'Checking the server…');
+    for (const mode of ['enroll', 'observe', 'recognize']) {
+      await assert.rejects(app.start(mode, {id: 'p-1', name: 'Alice'}), /^Error: Checking the server, try again in a moment$/);
+    }
+    assert.equal(FakeAutomaticCapture.lastInstance, null);
+    assert.equal(el('camera-panel').hidden, true);
+    resolveHealth({json: async () => ({data: {launcher: 'demo'}})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(actions[0].disabled, false);
+    assert.equal(actions[2].disabled, false);
+    assert.equal(el('recognize').disabled, false);
+    await actions[0].click();
+    assert.equal(FakeAutomaticCapture.lastInstance.active, true);
+    app.stop();
+  });
 });
 
 describe('Face workspace app.mjs', () => {

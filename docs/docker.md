@@ -200,16 +200,20 @@ All persistent runtime data is stored in the volume mounted at `/data` (`ENV FAC
 
 Use the built-in `backup` command. It uses SQLite's online backup API, so it is consistent while the server runs, and it verifies integrity and the encryption-key binding (see [backup.md](backup.md)). Do not `tar` the live volume: a copy taken mid-write can be inconsistent.
 
-Do not run `rotate-key` while taking a backup; rotation is offline only (see [key-rotation.md](key-rotation.md)), and a snapshot is readable only with the `config.json` copied in the same backup.
+Do not run `rotate-key` while taking a backup; rotation is offline only (see [key-rotation.md](key-rotation.md)).
 
 ```bash
+stamp=$(date +%Y%m%d)
+docker compose cp face:/data/config.json /mnt/key-vault/face-config-$stamp.json
 docker compose exec face face-inference backup --output /data/backup.sqlite3
-docker compose cp face:/data/backup.sqlite3 /secure/backups/faces-$(date +%Y%m%d).sqlite3
-docker compose cp face:/data/config.json /secure/keys/face-config-$(date +%Y%m%d).json
+docker compose cp face:/data/backup.sqlite3 /mnt/backup-disk/faces-$stamp.sqlite3
+docker compose exec -T face cat /data/config.json | cmp - /mnt/key-vault/face-config-$stamp.json
 docker compose exec face rm /data/backup.sqlite3
 ```
 
-The two locations must be different secure disks, hosts, or vaults: the snapshot is useless without the key in `config.json`, and the pair together exposes the faces.
+If `cmp` reports a difference, the key changed during the backup (`rotate-key` ran); delete both copies and repeat the backup.
+
+The two locations must be mount points of different secure disks, hosts, or vaults, not two folders on one disk: the snapshot is useless without the key in `config.json`, and the pair together exposes the faces.
 
 ### Restoring
 
@@ -217,8 +221,8 @@ Restore with the server stopped, replacing `YYYYMMDD` with the date of the match
 
 ```bash
 docker compose stop face
-docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < /secure/keys/face-config-YYYYMMDD.json
-docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < /secure/backups/faces-YYYYMMDD.sqlite3
+docker compose run --rm -T face sh -c 'umask 077; old=/data/old-$(date +%Y%m%d%H%M%S); mkdir "$old" && for f in /data/config.json /data/faces.sqlite3*; do [ ! -e "$f" ] || mv "$f" "$old/"; done && cat > /data/config.json' < /mnt/key-vault/face-config-YYYYMMDD.json
+docker compose run --rm -T face sh -c 'umask 077; cat > /data/restore.sqlite3' < /mnt/backup-disk/faces-YYYYMMDD.sqlite3
 docker compose run --rm -T face restore --input /data/restore.sqlite3
 docker compose run --rm -T face check
 docker compose run --rm -T face purge
