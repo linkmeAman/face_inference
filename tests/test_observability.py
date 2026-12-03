@@ -90,6 +90,7 @@ def cli_logging(monkeypatch):
     handlers, level, propagate = logger.handlers[:], logger.level, logger.propagate
     monkeypatch.setattr(cli, 'load_config', lambda *args, **kwargs: {
         'host': '127.0.0.1', 'port': 6122, 'database': ':memory:', 'encryption_key': 'key',
+        '_path': '/tmp/face-test/config.json',
     })
     monkeypatch.setattr(cli, 'models_dir', lambda config: None)
     monkeypatch.setattr(cli, 'verify', lambda path: {'status': 'PASS'})

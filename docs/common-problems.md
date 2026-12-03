@@ -190,7 +190,7 @@ The background service is not running, or was started on a different port than t
 1. Check the terminal where you started the server. It should display:
    ```text
    Face service: http://127.0.0.1:6122
-   Get the private API token with: face-inference token
+   Get the private API token with: face-inference token --config <path to your config.json>
    ```
 2. If the terminal returned to a shell prompt or closed, start it again:
    ```bash

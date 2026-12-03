@@ -221,6 +221,108 @@ class FakeAutomaticCapture {
   }
 }
 
+describe('launcher copy', () => {
+  const setup = fetch => {
+    const doc = new MockDocument(), win = new MockWindow();
+    const el = id => doc.getElementById(id);
+    const heading = {textContent: 'Face demo'};
+    const connectionCopy = {
+      h2: {textContent: 'Connect to your demo'},
+      p: {textContent: 'This tab is not connected (for example after a reload or a demo restart).'},
+      '.connect-steps': {hidden: false}
+    };
+    doc.title = 'Face demo';
+    doc.querySelector = selector => ({'header h1': heading, footer: {firstChild: {textContent: ''}}})[selector];
+    el('connection').querySelector = selector => connectionCopy[selector];
+    el('copy-demo-command').parentElement = {hidden: false, previousElementSibling: {hidden: false}};
+    el('token-details').querySelector = () => ({hidden: false});
+    el('copy-command').previousElementSibling = {textContent: 'face-inference token --config ~/.face-inference-demo/config.json'};
+    el('copy-command').nextElementSibling = {textContent: 'Tip: add | pbcopy (macOS) to copy the key straight to your clipboard.'};
+    el('consent').nextSibling = {textContent: 'I agree that this demo may capture my face and store it, encrypted, on this computer.'};
+    win.fetch = fetch;
+    initApp({doc, win, FaceClient: FakeFaceClient, AutomaticCapture: FakeAutomaticCapture});
+    return {doc, el, connectionCopy};
+  };
+
+  test('keeps Connect hidden and Next disabled until demo health settles', async () => {
+    let resolveHealth;
+    const {el} = setup(url => {
+      assert.equal(url, '/health');
+      return new Promise(resolve => { resolveHealth = resolve; });
+    });
+    assert.equal(el('connection').hidden, true);
+    assert.equal(el('wizard-next').disabled, true);
+    resolveHealth({json: async () => ({data: {launcher: 'demo'}})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(el('connection').hidden, false);
+  });
+
+  test('waits for health even with name and consent, and keeps an existing connection hidden', async () => {
+    let resolveHealth;
+    const {el} = setup(() => new Promise(resolve => { resolveHealth = resolve; }));
+    el('token').value = 'token';
+    await el('connect').click();
+    el('person-name').value = 'Alice';
+    el('consent').checked = true;
+    await el('consent').dispatchEvent({type: 'change'});
+    assert.equal(el('wizard-next').disabled, true);
+    resolveHealth({json: async () => ({data: {launcher: 'demo'}})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(el('wizard-next').disabled, false);
+    assert.equal(el('connection').hidden, true);
+    assert.equal(el('consent').checked, true);
+  });
+
+  test('serve copy clears consent and includes startup and Docker token guidance', async () => {
+    let resolveHealth;
+    const {doc, el, connectionCopy} = setup(() => new Promise(resolve => { resolveHealth = resolve; }));
+    el('consent').checked = true;
+    resolveHealth({json: async () => ({data: {launcher: 'serve'}})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(doc.title, 'Face inference');
+    assert.equal(connectionCopy.h2.textContent, 'Connect to the face server');
+    assert.equal(el('connection').hidden, false);
+    assert.equal(el('consent').checked, false);
+    assert.equal(el('consent').nextSibling.textContent, 'I agree that my face may be captured and stored, encrypted, on this face server.');
+    assert.equal(el('wizard-next').disabled, true);
+    assert.equal(el('copy-command').nextElementSibling.textContent, 'If the server was started with --config, FACE_INFERENCE_HOME or FACE_STANDALONE_CONFIG, run the exact token command it printed at startup. Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.');
+  });
+
+  test('an expired key cannot reveal Connect before health settles', async () => {
+    let resolveHealth;
+    const {el} = setup(() => new Promise(resolve => { resolveHealth = resolve; }));
+    el('token').value = 'token';
+    await el('connect').click();
+    FakeFaceClient.lastInstance.sendError = Object.assign(Error('expired'), {code: 'TOKEN_EXPIRED'});
+    el('person-name').value = 'Alice';
+    await el('add-person').click();
+    assert.equal(el('error-title').textContent, 'This key is not valid any more');
+    assert.equal(el('connection').hidden, true);
+    resolveHealth({json: async () => ({data: {launcher: 'demo'}})});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(el('connection').hidden, false);
+  });
+
+  for (const [name, fetch] of [
+    ['fetch rejection', async () => { throw Error('offline'); }],
+    ['invalid JSON', async () => ({json: async () => { throw SyntaxError('invalid JSON'); }})],
+    ['malformed health data', async () => ({json: async () => ({data: null})})]
+  ]) {
+    test(`${name} keeps demo copy and reveals Connect`, async () => {
+      const {doc, el, connectionCopy} = setup(fetch);
+      const consentCopy = el('consent').nextSibling.textContent;
+      el('consent').checked = true;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(doc.title, 'Face demo');
+      assert.equal(connectionCopy.h2.textContent, 'Connect to your demo');
+      assert.equal(el('consent').nextSibling.textContent, consentCopy);
+      assert.equal(el('consent').checked, true);
+      assert.equal(el('copy-command').previousElementSibling.textContent, 'face-inference token --config ~/.face-inference-demo/config.json');
+      assert.equal(el('connection').hidden, false);
+    });
+  }
+});
+
 describe('Face workspace app.mjs', () => {
   let doc, win, app;
 

@@ -69,6 +69,8 @@ test.describe('serve page', () => {
     await expect(page).toHaveTitle('Face inference');
     await expect(page.locator('#token')).toBeVisible();
     await expect(page.locator('#token-details code')).toHaveText('face-inference token');
+    await expect(page.locator('#copy-command + p')).toContainText('If the server was started with --config, FACE_INFERENCE_HOME or FACE_STANDALONE_CONFIG, run the exact token command it printed at startup.');
+    await expect(page.locator('#copy-command + p')).toContainText('Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.');
     await expect(page.locator('#next-action')).toContainText('face-inference token');
     for (const text of ['Press Enter', 'demo --open', '.face-inference-demo', 'Paste a key instead']) {
       await expect(page.getByText(text)).toBeHidden();

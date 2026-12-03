@@ -51,6 +51,8 @@ export function initApp(options = {}) {
     let errorAction = null;
     let command = 'face-inference token --config ~/.face-inference-demo/config.json';
     let serveMode = false;
+    let launcherKnown = false;
+    $('connection').hidden = true;
     const demoCommand = 'face-inference demo --open';
     const consentReason = doc.createElement('span');
     consentReason.id = 'consent-reason';
@@ -69,7 +71,7 @@ export function initApp(options = {}) {
     function guide() {
         const nameMissing = !$('person-name').value.trim();
         const consentMissing = !$('consent').checked;
-        if ($('wizard-next')) $('wizard-next').disabled = !currentCollection || nameMissing || consentMissing || Boolean(client?.pending || capture?.active);
+        if ($('wizard-next')) $('wizard-next').disabled = !launcherKnown || !currentCollection || nameMissing || consentMissing || Boolean(client?.pending || capture?.active);
         if ($('wizard-hint')) $('wizard-hint').textContent = !currentCollection ? 'Create a collection first.' : nameMissing ? 'Enter a name.' : consentMissing ? 'Confirm consent.' : '';
         const busy = client?.pending ? 'Retry the previous save first'
             : capture?.active ? 'Stop the camera first' : '';
@@ -179,7 +181,7 @@ export function initApp(options = {}) {
         } else if (['AUTH_REQUIRED', 'TOKEN_INVALID', 'TOKEN_EXPIRED', 'TOKEN_SCOPE'].includes(code)) {
             title = serveMode ? 'That key was not accepted' : 'This key is not valid any more'; explanation = serveMode ? 'Run face-inference token on the server and paste the key again.' : 'Every demo restart creates a new key. Press Enter in the demo terminal to reopen this page connected.';
             if (capture) stop();
-            client = null; screen = 0; $('connection').hidden = false; $('workspace').hidden = true;
+            client = null; screen = 0; $('connection').hidden = !launcherKnown; $('workspace').hidden = true;
             if (pastedConnect) { const d = $('token-details'); if (d) d.open = true; }
             action = serveMode ? 'Enter the key again' : 'Paste a key instead';
             errorAction = () => { const d = $('token-details'); if (d) d.open = true; $('token').focus(); };
@@ -764,14 +766,19 @@ export function initApp(options = {}) {
         details.open = true;
         details.querySelector('summary').hidden = true;
         $('copy-command').previousElementSibling.textContent = command;
-        $('copy-command').nextElementSibling.textContent = 'Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.';
+        $('copy-command').nextElementSibling.textContent = 'If the server was started with --config, FACE_INFERENCE_HOME or FACE_STANDALONE_CONFIG, run the exact token command it printed at startup. Docker: docker compose exec face face-inference token. Tip: add | pbcopy (macOS) to copy the key.';
         $('consent').nextSibling.textContent = 'I agree that my face may be captured and stored, encrypted, on this face server.';
+        if ($('consent').checked) $('consent').checked = false;
         doc.querySelector('footer').firstChild.textContent = 'No liveness check: do not use results for unattended security decisions. ';
         guide();
     }
-    win?.fetch?.('/health').then(response => response.json()).then(body => {
+    Promise.resolve(win?.fetch?.('/health')).then(response => response?.json()).then(body => {
         if (body?.data?.launcher === 'serve') useServeCopy();
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+        launcherKnown = true;
+        $('connection').hidden = Boolean(client);
+        guide();
+    });
 
     guide();
     if (demoToken) {

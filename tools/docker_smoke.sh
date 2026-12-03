@@ -5,9 +5,12 @@
 set -eu
 
 cd "$(dirname "$0")/.."
+# Never inherit Compose file selection: cleanup could delete another deployment's data.
+unset COMPOSE_PROFILES COMPOSE_ENV_FILES COMPOSE_PATH_SEPARATOR
+export COMPOSE_FILE="$PWD/compose.yaml"
 # Never inherit COMPOSE_PROJECT_NAME: cleanup runs `down -v`, which would delete that project's data.
 export COMPOSE_PROJECT_NAME="fi-smoke-$$"
-export FACE_INFERENCE_PORT="${FACE_INFERENCE_PORT:-16123}"
+export FACE_INFERENCE_PORT="${FACE_INFERENCE_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}"
 URL="http://127.0.0.1:$FACE_INFERENCE_PORT"
 WORK=$(mktemp -d)
 cleanup() { docker compose down -v --remove-orphans >/dev/null 2>&1 || true; rm -rf "$WORK"; }
