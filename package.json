@@ -8,7 +8,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "dependencies": {
     "onnxruntime-web": "1.24.3"
